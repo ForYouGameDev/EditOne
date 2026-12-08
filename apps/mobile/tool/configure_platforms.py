@@ -12,6 +12,7 @@ what it did; if a pattern is not found it prints WARN (and exits 1 at the end),
 because Flutter's templates change between versions.
 """
 import glob
+import os
 import re
 import sys
 
@@ -88,7 +89,21 @@ if not ANDROID_ONLY:
         return out if n else f"platform :ios, '{IOS_VERSION}'\n" + text
 
 
-    patch("ios/Podfile", podfile, "iOS deployment target")
+    if os.path.exists("ios/Podfile"):
+        patch("ios/Podfile", podfile, "iOS deployment target (Podfile)")
+    else:
+        # Newer Flutter only creates the Podfile during the real build, so there is nothing to patch yet.
+        print("skip  iOS Podfile: not generated yet (Flutter creates it during the build)")
+
+
+    def xcodeproj(text):
+        out, n = re.subn(
+            r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", f"IPHONEOS_DEPLOYMENT_TARGET = {IOS_VERSION};", text
+        )
+        return out if n else None
+
+
+    patch("ios/Runner.xcodeproj/project.pbxproj", xcodeproj, "iOS deployment target (Xcode project)")
 
     PLIST = f"""\t<key>NSPhotoLibraryUsageDescription</key>
 \t<string>{APP_NAME} needs access to your videos and photos so you can edit them.</string>
