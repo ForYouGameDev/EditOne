@@ -8,7 +8,6 @@ import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/export_settings.dart';
 import '../models/effect_stack.dart';
-import '../models/keyframe.dart';
 import '../models/project.dart';
 import '../services/media_probe.dart';
 import '../services/project_store.dart';
@@ -18,10 +17,9 @@ import '../services/project_store.dart';
 ///
 /// Times named `...Ms` are milliseconds.
 class EditorController extends ChangeNotifier {
-  EditorController({Project? project}) {
-    _project = project ??
-        Project.empty(id: 'p${DateTime.now().millisecondsSinceEpoch}');
-  }
+  EditorController({Project? project})
+      : _project = project ??
+            Project.empty(id: 'p${DateTime.now().millisecondsSinceEpoch}');
 
   Project _project;
   final List<Project> _undo = [];
@@ -41,7 +39,6 @@ class EditorController extends ChangeNotifier {
 
   VideoPlayerController? _player;
   String? _playerPath;
-  int _activeIndex = -1;
   int _loadToken = 0;
   bool _advancing = false;
   Timer? _ticker;
@@ -269,7 +266,6 @@ class EditorController extends ChangeNotifier {
       final old = _player;
       _player = null;
       _playerPath = null;
-      _activeIndex = clips.indexOf(clip);
       await old?.dispose();
       if (token != _loadToken || _disposed) return;
       notifyListeners();
@@ -675,7 +671,6 @@ class EditorController extends ChangeNotifier {
       final old = _player;
       _player = null;
       _playerPath = null;
-      _activeIndex = -1;
       notifyListeners();
       await old?.dispose();
       return;

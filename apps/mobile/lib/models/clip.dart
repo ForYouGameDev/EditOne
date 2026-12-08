@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
 import 'effect_stack.dart';
-import 'keyframe.dart';
 
 enum ClipEffect { fadeIn, fadeOut, blur, vignette, shake, grain }
 

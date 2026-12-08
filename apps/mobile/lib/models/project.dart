@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'aspect.dart';
 import 'clip.dart';
 import 'export_settings.dart';
-import 'keyframe.dart';
 
 /// Track kind on the multi-track timeline.
 enum TrackType { video, image, audio, effect, overlay, text }
@@ -306,12 +305,12 @@ class Project {
       name: name,
       createdAt: now,
       updatedAt: now,
-      tracks: [
-        const EditorTrack(id: 't_video', type: TrackType.video, name: 'Video', order: 0),
-        const EditorTrack(id: 't_overlay', type: TrackType.overlay, name: 'Overlay', order: 1),
-        const EditorTrack(id: 't_effect', type: TrackType.effect, name: 'Effects', order: 2),
-        const EditorTrack(id: 't_text', type: TrackType.text, name: 'Text', order: 3),
-        const EditorTrack(id: 't_audio', type: TrackType.audio, name: 'Audio', order: 4),
+      tracks: const [
+        EditorTrack(id: 't_video', type: TrackType.video, name: 'Video', order: 0),
+        EditorTrack(id: 't_overlay', type: TrackType.overlay, name: 'Overlay', order: 1),
+        EditorTrack(id: 't_effect', type: TrackType.effect, name: 'Effects', order: 2),
+        EditorTrack(id: 't_text', type: TrackType.text, name: 'Text', order: 3),
+        EditorTrack(id: 't_audio', type: TrackType.audio, name: 'Audio', order: 4),
       ],
     );
   }

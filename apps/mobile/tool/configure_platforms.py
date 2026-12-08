@@ -97,13 +97,32 @@ if not ANDROID_ONLY:
 
 
     def xcodeproj(text):
+        out = text
         out, n = re.subn(
-            r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", f"IPHONEOS_DEPLOYMENT_TARGET = {IOS_VERSION};", text
+            r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", f"IPHONEOS_DEPLOYMENT_TARGET = {IOS_VERSION};", out
         )
+        # Allow unsigned CI builds: disable automatic signing requirements.
+        # Without this, `flutter build ios --no-codesign` fails on recent Xcode
+        # with "Building a deployable iOS app requires a selected Development Team".
+        if "CODE_SIGNING_ALLOWED = NO" not in out:
+            out, n2 = re.subn(
+                r"(buildSettings = \{)",
+                r"\1\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n\t\t\t\tCODE_SIGNING_REQUIRED = NO;",
+                out,
+            )
+            n = n or n2
+        # Prefer an empty team over none so Xcode does not error on device builds.
+        if "DEVELOPMENT_TEAM" not in out:
+            out, n3 = re.subn(
+                r"(buildSettings = \{)",
+                r'\1\n\t\t\t\tDEVELOPMENT_TEAM = "";',
+                out,
+            )
+            n = n or n3
         return out if n else None
 
 
-    patch("ios/Runner.xcodeproj/project.pbxproj", xcodeproj, "iOS deployment target (Xcode project)")
+    patch("ios/Runner.xcodeproj/project.pbxproj", xcodeproj, "iOS deployment target + unsigned build settings")
 
     PLIST = f"""\t<key>NSPhotoLibraryUsageDescription</key>
 \t<string>{APP_NAME} needs access to your videos and photos so you can edit them.</string>

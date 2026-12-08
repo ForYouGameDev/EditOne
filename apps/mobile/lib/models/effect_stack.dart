@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import 'keyframe.dart';
+/// Re-export keyframe types for convenience at this layer.
+export 'keyframe.dart';
 
 /// Transition between two adjacent clips on the same track.
 enum TransitionType { none, dissolve, fadeBlack, fadeWhite, wipeLeft, wipeRight, slideUp, zoom }
@@ -313,6 +314,3 @@ class SpeedRamp {
         endSpeed: (j['endSpeed'] as num?)?.toDouble() ?? 1.0,
       );
 }
-
-/// Re-export keyframe types for convenience at this layer.
-export 'keyframe.dart';

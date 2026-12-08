@@ -9,9 +9,9 @@ void main() {
     });
 
     test('single keyframe holds value', () {
-      final t = KeyframeTrack(
+      const t = KeyframeTrack(
         property: KeyProp.opacity,
-        keyframes: const [
+        keyframes: [
           Keyframe(id: 'k1', timeMs: 1000, value: 0.5),
         ],
       );
@@ -20,9 +20,9 @@ void main() {
     });
 
     test('linear interpolation midpoint', () {
-      final t = KeyframeTrack(
+      const t = KeyframeTrack(
         property: KeyProp.opacity,
-        keyframes: const [
+        keyframes: [
           Keyframe(id: 'k1', timeMs: 0, value: 0.0),
           Keyframe(id: 'k2', timeMs: 1000, value: 1.0),
         ],
@@ -33,9 +33,9 @@ void main() {
     });
 
     test('hold stays at first until next', () {
-      final t = KeyframeTrack(
+      const t = KeyframeTrack(
         property: KeyProp.opacity,
-        keyframes: const [
+        keyframes: [
           Keyframe(id: 'k1', timeMs: 0, value: 0.2, interpolation: Interpolation.hold),
           Keyframe(id: 'k2', timeMs: 1000, value: 0.9),
         ],
