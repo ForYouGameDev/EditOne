@@ -100,9 +100,10 @@ class FfmpegCommand {
     for (final path in inputIndex.keys) {
       if (imagePaths.contains(path)) {
         // Loop the still image so trim/duration filters work.
-        args..addAll(['-loop', '1', '-framerate', '30', '-i', path]);
+        args.addAll(['-loop', '1', '-framerate', '30', '-i', path]);
       } else {
-        args..add('-i')..add(path);
+        args.add('-i');
+        args.add(path);
       }
     }
 

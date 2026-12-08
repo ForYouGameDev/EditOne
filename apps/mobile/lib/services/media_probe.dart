@@ -36,7 +36,7 @@ class MediaProbe {
       final info = session.getMediaInformation();
       if (info == null) {
         // Fallback for some image formats FFprobe struggles with.
-        return _fallbackImage(path);
+        return await _fallbackImage(path);
       }
 
       final seconds = double.tryParse(info.getDuration() ?? '') ?? 0;
@@ -84,7 +84,7 @@ class MediaProbe {
         isImage: false,
       );
     } catch (_) {
-      return _fallbackImage(path);
+      return await _fallbackImage(path);
     }
   }
 
