@@ -66,10 +66,13 @@ class FfmpegCommand {
     );
     final isGif = settings.kind == ExportKind.gif;
 
-    // One -i per distinct source file.
+    // One -i per distinct source file. Images get -loop 1 so they can last
+    // for the clip duration.
     final inputIndex = <String, int>{};
+    final imagePaths = <String>{};
     for (final c in clips) {
       inputIndex.putIfAbsent(c.path, () => inputIndex.length);
+      if (c.isImage) imagePaths.add(c.path);
     }
 
     final fc = StringBuffer();
@@ -95,7 +98,12 @@ class FfmpegCommand {
 
     final args = <String>['-y'];
     for (final path in inputIndex.keys) {
-      args..add('-i')..add(path);
+      if (imagePaths.contains(path)) {
+        // Loop the still image so trim/duration filters work.
+        args..addAll(['-loop', '1', '-framerate', '30', '-i', path]);
+      } else {
+        args..add('-i')..add(path);
+      }
     }
 
     if (isGif) {
@@ -143,11 +151,15 @@ class FfmpegCommand {
   ) {
     final w = size.width;
     final h = size.height;
+    // For still images the artificial duration is used; for video the real trim.
+    final start = c.isImage ? 0.0 : c.inMs / 1000.0;
+    final end = c.isImage ? (c.timelineMs / 1000.0) : (c.outMs / 1000.0);
     final f = <String>[
-      'trim=start=${_s(c.inMs)}:end=${_s(c.outMs)}',
+      'trim=start=${start.toStringAsFixed(3)}:end=${end.toStringAsFixed(3)}',
       'setpts=PTS-STARTPTS',
-      if (c.reversed) 'reverse',
-      if (c.speed != 1.0) 'setpts=(PTS-STARTPTS)/${c.speed.toStringAsFixed(4)}',
+      if (!c.isImage && c.reversed) 'reverse',
+      if (!c.isImage && c.speed != 1.0)
+        'setpts=(PTS-STARTPTS)/${c.speed.toStringAsFixed(4)}',
       if (c.brightness != 0 || c.contrast != 1 || c.saturation != 1)
         'eq=brightness=${c.brightness.toStringAsFixed(3)}'
             ':contrast=${c.contrast.toStringAsFixed(3)}'
@@ -178,7 +190,10 @@ class FfmpegCommand {
         'fps=${settings.fps}',
       'format=yuv420p',
     ];
-    return '[$input:v]${f.join(',')}[v$i]';
+    // Images may not have a video stream label that FFmpeg always accepts as :v;
+    // using the stream index 0 is safer for stills.
+    final stream = c.isImage ? '[$input:0]' : '[$input:v]';
+    return '$stream${f.join(',')}[v$i]';
   }
 
   static List<String> _filterChain(ClipFilter filter) => switch (filter) {

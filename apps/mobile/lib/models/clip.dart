@@ -36,6 +36,7 @@ class VideoClip {
     required this.path,
     required this.sourceDurationMs,
     this.hasAudio = true,
+    this.isImage = false,
     this.inMs = 0,
     int? outMs,
     this.speed = 1.0,
@@ -53,6 +54,10 @@ class VideoClip {
   final String path;
   final int sourceDurationMs;
   final bool hasAudio;
+
+  /// True when the source is a still image (photo). Treated as a fixed-duration
+  /// clip on the timeline; preview shows the image instead of a video player.
+  final bool isImage;
 
   /// Trim range inside the source file.
   final int inMs;
@@ -92,6 +97,7 @@ class VideoClip {
       path: path,
       sourceDurationMs: sourceDurationMs,
       hasAudio: hasAudio,
+      isImage: isImage,
       inMs: inMs ?? this.inMs,
       outMs: outMs ?? this.outMs,
       speed: speed ?? this.speed,

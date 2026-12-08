@@ -133,31 +133,39 @@ class _TimelineViewState extends State<TimelineView> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        // Effect track: one purple chip under each clip that has effects.
+        const SizedBox(height: 6),
+        // Separate Effects layer (purple track under the main video/photo track).
         Row(
           children: [
             for (final c in clips)
               SizedBox(
                 width: _msToPx(c.timelineMs),
-                height: 26,
-                child: c.effects.isEmpty
-                    ? null
-                    : Container(
-                        margin: const EdgeInsets.only(right: 2),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        alignment: Alignment.centerLeft,
-                        decoration: BoxDecoration(
-                          color: AppColors.effectTrack,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          c.effects.map((e) => e.label).join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
+                height: 24,
+                child: Container(
+                  margin: const EdgeInsets.only(right: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: c.effects.isEmpty
+                        ? AppColors.panelHigh.withValues(alpha: 0.35)
+                        : AppColors.effectTrack,
+                    borderRadius: BorderRadius.circular(5),
+                    border: c.effects.isEmpty
+                        ? Border.all(color: AppColors.panelHigh, width: 1)
+                        : null,
+                  ),
+                  child: Text(
+                    c.effects.isEmpty
+                        ? 'Effects'
+                        : c.effects.map((e) => e.label).join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: c.effects.isEmpty ? AppColors.textDim : Colors.white,
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

@@ -96,6 +96,7 @@ class EditorController extends ChangeNotifier {
         path: path,
         sourceDurationMs: info.durationMs,
         hasAudio: info.hasAudio,
+        isImage: info.isImage,
       ));
       added++;
     }
@@ -116,6 +117,20 @@ class EditorController extends ChangeNotifier {
     positionMs = ms.clamp(0, totalMs);
     final loc = _locate(positionMs);
     final token = ++_loadToken;
+    final clip = _clips[loc.index];
+
+    // Still images have no video player – just update the active index.
+    if (clip.isImage) {
+      final old = _player;
+      _player = null;
+      _playerPath = null;
+      _activeIndex = loc.index;
+      await old?.dispose();
+      if (token != _loadToken || _disposed) return;
+      notifyListeners();
+      return;
+    }
+
     final controller = await _ensurePlayer(loc.index);
     if (token != _loadToken || controller == null || _disposed) return;
     await controller.seekTo(Duration(milliseconds: _sourceMs(loc.index, loc.offsetMs)));
@@ -131,6 +146,10 @@ class EditorController extends ChangeNotifier {
 
   Future<VideoPlayerController?> _ensurePlayer(int index) async {
     final clip = _clips[index];
+    if (clip.isImage) {
+      _activeIndex = index;
+      return null;
+    }
     if (_player != null && _playerPath == clip.path) {
       _activeIndex = index;
       return _player;
@@ -167,10 +186,12 @@ class EditorController extends ChangeNotifier {
   Future<void> play() async {
     if (_clips.isEmpty) return;
     if (positionMs >= totalMs - 30) await seek(0);
-    final p = _player;
-    if (p == null) return;
     isPlaying = true;
-    await p.play();
+    final clip = current;
+    if (clip != null && !clip.isImage) {
+      final p = _player;
+      if (p != null) await p.play();
+    }
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
     notifyListeners();
@@ -186,18 +207,45 @@ class EditorController extends ChangeNotifier {
   Future<void> togglePlay() => isPlaying ? pause() : play();
 
   Future<void> _tick() async {
+    if (!isPlaying || _advancing || _activeIndex < 0 || _activeIndex >= _clips.length) return;
+    final clip = _clips[_activeIndex];
+
+    // Still-image clips: advance the playhead with a wall-clock ticker.
+    if (clip.isImage) {
+      positionMs = (positionMs + 33).clamp(0, totalMs);
+      final loc = _locate(positionMs);
+      if (loc.index != _activeIndex) {
+        _advancing = true;
+        try {
+          await seek(positionMs);
+          if (isPlaying && current != null && !current!.isImage) {
+            await _player?.play();
+          }
+        } finally {
+          _advancing = false;
+        }
+      } else if (positionMs >= totalMs) {
+        await pause();
+      } else {
+        notifyListeners();
+      }
+      return;
+    }
+
     final p = _player;
-    if (!isPlaying || p == null || _advancing || _activeIndex >= _clips.length) return;
+    if (p == null) return;
     final pos = (await p.position)?.inMilliseconds ?? 0;
     if (!isPlaying || _disposed) return;
-    final clip = _clips[_activeIndex];
     final local = ((pos - clip.inMs) / clip.speed).round();
     if (pos >= clip.outMs - 20 || local >= clip.timelineMs) {
       _advancing = true;
       try {
         if (_activeIndex + 1 < _clips.length) {
           await seek(clipStartMs(_activeIndex + 1));
-          if (isPlaying) await _player?.play();
+          if (isPlaying) {
+            final next = current;
+            if (next != null && !next.isImage) await _player?.play();
+          }
         } else {
           positionMs = totalMs;
           await pause();

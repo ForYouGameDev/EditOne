@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
@@ -29,7 +31,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _ed.addMedia(widget.initialPaths).then((added) {
       if (added == 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not read that video')),
+          const SnackBar(content: Text('Could not read those photos/videos')),
         );
       }
     });
@@ -42,9 +44,70 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _addMedia() async {
-    final files = await ImagePicker().pickMultipleMedia();
-    if (files.isEmpty) return;
-    await _ed.addMedia([for (final f in files) f.path]);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.panel,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Add media', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Photos'),
+                subtitle: const Text('From gallery'),
+                onTap: () => Navigator.pop(ctx, 'photos'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.video_library_outlined),
+                title: const Text('Videos'),
+                subtitle: const Text('From gallery'),
+                onTap: () => Navigator.pop(ctx, 'videos'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.perm_media_outlined),
+                title: const Text('Photos & Videos'),
+                onTap: () => Navigator.pop(ctx, 'both'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    final picker = ImagePicker();
+    List<XFile> files;
+    switch (choice) {
+      case 'photos':
+        files = await picker.pickMultiImage();
+      case 'videos':
+        final all = await picker.pickMultipleMedia();
+        files = all.where((f) {
+          final p = f.path.toLowerCase();
+          return p.endsWith('.mp4') ||
+              p.endsWith('.mov') ||
+              p.endsWith('.mkv') ||
+              p.endsWith('.webm') ||
+              p.endsWith('.avi') ||
+              p.endsWith('.3gp') ||
+              p.endsWith('.m4v');
+        }).toList();
+      default:
+        files = await picker.pickMultipleMedia();
+    }
+    if (files.isEmpty || !mounted) return;
+    final added = await _ed.addMedia([for (final f in files) f.path]);
+    if (added == 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read those files')),
+      );
+    }
   }
 
   @override
@@ -66,7 +129,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 Expanded(child: _Preview(editor: _ed)),
                 _TransportBar(editor: _ed),
                 SizedBox(
-                  height: 150,
+                  height: 168,
                   child: Row(
                     children: [
                       _SideButtons(editor: _ed),
@@ -153,11 +216,46 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = editor.player;
-    if (editor.isLoadingMedia || player == null || !player.value.isInitialized) {
+    if (editor.isLoadingMedia) {
       return const Center(child: CircularProgressIndicator());
     }
+
     final clip = editor.current;
+    if (clip == null) {
+      return const Center(
+        child: Text('Add photos or videos to start', style: TextStyle(color: AppColors.textDim)),
+      );
+    }
+
+    // Still image preview.
+    if (clip.isImage) {
+      final ratio = editor.aspect.ratio ?? editor.originalRatio;
+      Widget image = Image.file(
+        File(clip.path),
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 48)),
+      );
+      image = ColorFiltered(colorFilter: _colorFilter(clip), child: image);
+      if (clip.opacity < 1) image = Opacity(opacity: clip.opacity, child: image);
+      return Center(
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: ColoredBox(color: Colors.black, child: image),
+        ),
+      );
+    }
+
+    final player = editor.player;
+    if (player == null || !player.value.isInitialized) {
+      // Avoid infinite spinner when a clip failed to open.
+      if (editor.hasClips && !editor.isLoadingMedia) {
+        return const Center(
+          child: Text('Could not open media', style: TextStyle(color: AppColors.textDim)),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+
     final ratio = editor.aspect.ratio ?? player.value.aspectRatio;
     Widget video = FittedBox(
       fit: BoxFit.contain,
@@ -167,10 +265,8 @@ class _Preview extends StatelessWidget {
         child: VideoPlayer(player),
       ),
     );
-    if (clip != null) {
-      video = ColorFiltered(colorFilter: _colorFilter(clip), child: video);
-      if (clip.opacity < 1) video = Opacity(opacity: clip.opacity, child: video);
-    }
+    video = ColorFiltered(colorFilter: _colorFilter(clip), child: video);
+    if (clip.opacity < 1) video = Opacity(opacity: clip.opacity, child: video);
     return Center(
       child: AspectRatio(
         aspectRatio: ratio,
