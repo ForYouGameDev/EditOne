@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
 
 import '../models/clip.dart';
+import '../services/thumbnail_service.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
 
@@ -67,13 +67,7 @@ class _TimelineViewState extends State<TimelineView> {
   Future<String?> _thumb(VideoClip c) {
     return _thumbs.putIfAbsent(
       '${c.path}@${c.inMs}',
-      () => VideoThumbnail.thumbnailFile(
-        video: c.path,
-        imageFormat: ImageFormat.JPEG,
-        timeMs: c.inMs,
-        maxHeight: 112,
-        quality: 60,
-      ),
+      () => ThumbnailService.frameAt(c.path, timeMs: c.inMs, height: 112),
     );
   }
 
