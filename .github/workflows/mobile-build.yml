@@ -17,6 +17,8 @@ defaults:
 jobs:
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # needed to publish the GitHub Release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -51,6 +53,19 @@ jobs:
         with:
           name: clippercut-android-aab
           path: apps/mobile/build/app/outputs/bundle/release/app-release.aab
+      - name: Rename files for the release
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/ClipperCut.apk
+          cp build/app/outputs/bundle/release/app-release.aab build/ClipperCut.aab
+      - name: Publish GitHub Release (direct .apk / .aab download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ClipperCut build ${{ github.run_number }}
+          prerelease: true
+          files: |
+            apps/mobile/build/ClipperCut.apk
+            apps/mobile/build/ClipperCut.aab
 
   ios:
     runs-on: macos-latest
