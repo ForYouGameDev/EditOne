@@ -30,7 +30,7 @@ jobs:
       - name: Generate platform folders
         run: flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
       - name: Configure platforms
-        run: python3 tool/configure_platforms.py
+        run: python3 tool/configure_platforms.py --android-only
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -51,9 +51,11 @@ jobs:
           cache: true
       - name: Generate platform folders
         run: flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
+      - run: flutter pub get
+      - name: Generate Podfile
+        run: flutter build ios --config-only --no-codesign
       - name: Configure platforms
         run: python3 tool/configure_platforms.py
-      - run: flutter pub get
       - name: Build iOS (no code signing)
         run: flutter build ios --release --no-codesign
       - name: Zip app
