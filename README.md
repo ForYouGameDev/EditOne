@@ -1,1 +1,45 @@
-# EditOne
+# OpenCut Mobile (Flutter)
+
+CapCut-style video editor for Android and iOS. Editing runs on-device with FFmpeg.
+
+## What works in this first version
+
+- Import one or more videos, put them on a single timeline (tap **+** to add more)
+- Timeline with fixed centre playhead: drag to scrub, play/pause, undo/redo
+- Tools: Split, Delete, Duplicate, Speed, Volume, Mute clip, Reverse, Opacity, Adjust
+  (brightness/contrast/saturation), Filters, Video effects (fade in/out, blur, vignette,
+  shake, grain), Aspect ratio, Extract audio
+- Export sheet like CapCut: Video/GIF, resolution 480p-4K, fps 24-60, optical flow, bitrate
+  5-100 Mbps, estimated size. Output is saved to the gallery.
+
+Tools that are in the toolbar (copied from the PDF) but not built yet show "coming soon".
+That includes everything marked with the AI sparkle: they need models or a cloud service.
+
+## Known limits (v1)
+
+- Preview shows brightness/contrast/saturation/opacity/Mono live. Effects, the other filters and
+  Reverse show only in the exported file.
+- Effects apply to a whole clip, not a time range. No trim handles yet (use Split + Delete).
+- One video track. No audio/text/sticker/overlay tracks yet.
+- Projects are not saved to disk yet.
+- "AI ultra HD" is only a Lanczos upscale + sharpen, not an AI model.
+- **FFmpeg licence:** `ffmpeg_kit_flutter_new` ships FFmpeg builds, some variants are GPL.
+  Check the variant and licence before publishing to a store.
+
+## Build
+
+You need Flutter (stable). The `android/` and `ios/` folders are generated, not committed:
+
+```sh
+flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
+python3 tool/configure_platforms.py
+flutter pub get
+flutter test
+flutter run                      # on a connected device
+flutter build apk --release      # Android APK
+flutter build ios --release --no-codesign   # iOS, needs a Mac
+```
+
+The GitHub Action in `.github/workflows/mobile-build.yml` does all of this and uploads the APK as
+an artifact (Actions tab > latest run > Artifacts). The iOS job produces an unsigned build;
+installing on a real iPhone needs an Apple Developer account and signing.
