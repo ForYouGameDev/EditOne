@@ -30,7 +30,7 @@ jobs:
       - name: Generate platform folders
         run: flutter create --platforms=android,ios --org com.foryougamedev --project-name clippercut .
       - name: Remove generated counter-app test
-        # flutter create adds test/widget_test.dart (counter demo, expects MyApp); ours is test/app_smoke_test.dart
+        # `flutter create` adds test/widget_test.dart (the counter demo, expects MyApp); ours is test/app_smoke_test.dart
         run: rm -f test/widget_test.dart
       - name: Configure platforms
         run: python3 tool/configure_platforms.py --android-only
@@ -41,10 +41,16 @@ jobs:
       - run: flutter test
       - name: Build APK
         run: flutter build apk --release
+      - name: Build AAB
+        run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
         with:
           name: clippercut-android-apk
           path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clippercut-android-aab
+          path: apps/mobile/build/app/outputs/bundle/release/app-release.aab
 
   ios:
     runs-on: macos-latest
@@ -57,6 +63,7 @@ jobs:
       - name: Generate platform folders
         run: flutter create --platforms=android,ios --org com.foryougamedev --project-name clippercut .
       - name: Remove generated counter-app test
+        # `flutter create` adds test/widget_test.dart (the counter demo, expects MyApp); ours is test/app_smoke_test.dart
         run: rm -f test/widget_test.dart
       - run: flutter pub get
       - name: Generate launcher icons
