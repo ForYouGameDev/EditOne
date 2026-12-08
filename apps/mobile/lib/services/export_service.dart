@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:gal/gal.dart';
 import 'package:path/path.dart' as p;
@@ -13,19 +14,19 @@ import '../models/export_settings.dart';
 import 'ffmpeg_command.dart';
 
 class ExportResult {
-  const ExportResult.ok(this.path) : error = null;
-  const ExportResult.failed(this.error) : path = null;
+  const ExportResult.ok(this.path, {this.validationNote}) : error = null;
+  const ExportResult.failed(this.error) : path = null, validationNote = null;
 
   final String? path;
   final String? error;
+  final String? validationNote;
   bool get success => path != null;
 }
 
 class ExportService {
   const ExportService();
 
-  /// Renders the timeline. [onProgress] gets 0..1. The result is saved to the
-  /// gallery as well as returned.
+  /// Renders the timeline. [onProgress] gets 0..1. Supports cancel via [cancel].
   Future<ExportResult> export({
     required List<VideoClip> clips,
     required ExportSettings settings,
@@ -53,7 +54,9 @@ class ExportService {
       return ExportResult.failed(e.message.toString());
     }
 
-    final totalMs = clips.fold<int>(0, (sum, c) => sum + c.timelineMs);
+    final totalMs = clips
+        .where((c) => !c.isEffect && !c.isText && c.path.isNotEmpty)
+        .fold<int>(0, (sum, c) => sum + c.timelineMs);
     final done = Completer<ExportResult>();
 
     await FFmpegKit.executeWithArgumentsAsync(
@@ -81,6 +84,27 @@ class ExportService {
     final result = await done.future;
     if (!result.success) return result;
 
+    // Validate output exists and probe duration/size.
+    final file = File(result.path!);
+    if (!await file.exists() || await file.length() < 100) {
+      return const ExportResult.failed('Export file missing or empty');
+    }
+
+    String? note;
+    try {
+      final session = await FFprobeKit.getMediaInformation(result.path!);
+      final info = session.getMediaInformation();
+      final dur = double.tryParse(info?.getDuration() ?? '') ?? 0;
+      final expected = totalMs / 1000.0;
+      if (dur > 0 && expected > 0 && (dur - expected).abs() > expected * 0.25 + 0.5) {
+        note = 'Duration ${dur.toStringAsFixed(1)}s vs expected ${expected.toStringAsFixed(1)}s';
+      } else {
+        note = 'OK ${dur.toStringAsFixed(1)}s, ${(await file.length() / 1024).round()} KB';
+      }
+    } catch (_) {
+      note = 'Saved (probe skipped)';
+    }
+
     try {
       if (await Gal.hasAccess() || await Gal.requestAccess()) {
         if (settings.kind == ExportKind.gif) {
@@ -89,16 +113,14 @@ class ExportService {
           await Gal.putVideo(result.path!);
         }
       }
-    } catch (_) {
-      // Gallery save is best effort; the file still exists at result.path.
-    }
+    } catch (_) {}
+
     onProgress(1);
-    return result;
+    return ExportResult.ok(result.path!, validationNote: note);
   }
 
   void cancel() => FFmpegKit.cancel();
 
-  /// Extracts the audio of one clip to an .m4a file and returns its path.
   Future<String?> extractAudio(String videoPath) async {
     final dir = await getTemporaryDirectory();
     final out = p.join(dir.path, 'audio_${DateTime.now().millisecondsSinceEpoch}.m4a');

@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import 'effect_stack.dart';
 import 'keyframe.dart';
 
-/// A visual effect applied to a whole clip (v1: per-clip, not per time range).
 enum ClipEffect { fadeIn, fadeOut, blur, vignette, shake, grain }
 
 extension ClipEffectInfo on ClipEffect {
@@ -16,7 +16,6 @@ extension ClipEffectInfo on ClipEffect {
       };
 }
 
-/// Colour filters (simple eq/curves based, no LUT files needed).
 enum ClipFilter { none, warm, cool, mono, vivid, fade }
 
 extension ClipFilterInfo on ClipFilter {
@@ -30,7 +29,6 @@ extension ClipFilterInfo on ClipFilter {
       };
 }
 
-/// One clip on any track. Immutable; use [copyWith].
 @immutable
 class TimelineClip {
   const TimelineClip({
@@ -43,6 +41,7 @@ class TimelineClip {
     this.hasAudio = true,
     this.isImage = false,
     this.isEffect = false,
+    this.isText = false,
     this.inMs = 0,
     int? outMs,
     this.speed = 1.0,
@@ -59,6 +58,13 @@ class TimelineClip {
     this.filter = ClipFilter.none,
     this.effects = const [],
     this.keyframeTracks = const [],
+    this.transitionIn = const ClipTransition(),
+    this.transitionOut = const ClipTransition(),
+    this.mask = const ClipMask(),
+    this.chromaKey = const ChromaKey(),
+    this.colorGrade = const ColorGrade(),
+    this.titleData,
+    this.speedRamp = const SpeedRamp(),
   }) : outMs = outMs ?? sourceDurationMs;
 
   final String id;
@@ -69,6 +75,7 @@ class TimelineClip {
   final bool hasAudio;
   final bool isImage;
   final bool isEffect;
+  final bool isText;
   final int timelineStartMs;
   final int inMs;
   final int outMs;
@@ -86,6 +93,13 @@ class TimelineClip {
   final ClipFilter filter;
   final List<ClipEffect> effects;
   final List<KeyframeTrack> keyframeTracks;
+  final ClipTransition transitionIn;
+  final ClipTransition transitionOut;
+  final ClipMask mask;
+  final ChromaKey chromaKey;
+  final ColorGrade colorGrade;
+  final TitleData? titleData;
+  final SpeedRamp speedRamp;
 
   int get trimmedMs => outMs - inMs;
   int get timelineMs => (trimmedMs / speed).round().clamp(1, 1 << 30);
@@ -139,6 +153,14 @@ class TimelineClip {
     ClipFilter? filter,
     List<ClipEffect>? effects,
     List<KeyframeTrack>? keyframeTracks,
+    ClipTransition? transitionIn,
+    ClipTransition? transitionOut,
+    ClipMask? mask,
+    ChromaKey? chromaKey,
+    ColorGrade? colorGrade,
+    TitleData? titleData,
+    SpeedRamp? speedRamp,
+    bool clearTitle = false,
   }) {
     return TimelineClip(
       id: id ?? this.id,
@@ -149,6 +171,7 @@ class TimelineClip {
       hasAudio: hasAudio,
       isImage: isImage,
       isEffect: isEffect,
+      isText: isText,
       timelineStartMs: timelineStartMs ?? this.timelineStartMs,
       inMs: inMs ?? this.inMs,
       outMs: outMs ?? this.outMs,
@@ -166,6 +189,13 @@ class TimelineClip {
       filter: filter ?? this.filter,
       effects: effects ?? this.effects,
       keyframeTracks: keyframeTracks ?? this.keyframeTracks,
+      transitionIn: transitionIn ?? this.transitionIn,
+      transitionOut: transitionOut ?? this.transitionOut,
+      mask: mask ?? this.mask,
+      chromaKey: chromaKey ?? this.chromaKey,
+      colorGrade: colorGrade ?? this.colorGrade,
+      titleData: clearTitle ? null : (titleData ?? this.titleData),
+      speedRamp: speedRamp ?? this.speedRamp,
     );
   }
 
@@ -178,6 +208,7 @@ class TimelineClip {
         'hasAudio': hasAudio,
         'isImage': isImage,
         'isEffect': isEffect,
+        'isText': isText,
         'timelineStartMs': timelineStartMs,
         'inMs': inMs,
         'outMs': outMs,
@@ -195,17 +226,25 @@ class TimelineClip {
         'filter': filter.name,
         'effects': effects.map((e) => e.name).toList(),
         'keyframeTracks': keyframeTracks.map((t) => t.toJson()).toList(),
+        'transitionIn': transitionIn.toJson(),
+        'transitionOut': transitionOut.toJson(),
+        'mask': mask.toJson(),
+        'chromaKey': chromaKey.toJson(),
+        'colorGrade': colorGrade.toJson(),
+        'titleData': titleData?.toJson(),
+        'speedRamp': speedRamp.toJson(),
       };
 
   static TimelineClip fromJson(Map<String, dynamic> j) => TimelineClip(
         id: j['id'] as String,
-        path: j['path'] as String,
+        path: j['path'] as String? ?? '',
         assetId: j['assetId'] as String?,
         trackId: j['trackId'] as String?,
         sourceDurationMs: j['sourceDurationMs'] as int? ?? 0,
         hasAudio: j['hasAudio'] as bool? ?? true,
         isImage: j['isImage'] as bool? ?? false,
         isEffect: j['isEffect'] as bool? ?? false,
+        isText: j['isText'] as bool? ?? false,
         timelineStartMs: j['timelineStartMs'] as int? ?? 0,
         inMs: j['inMs'] as int? ?? 0,
         outMs: j['outMs'] as int?,
@@ -235,8 +274,28 @@ class TimelineClip {
           for (final t in (j['keyframeTracks'] as List? ?? const []))
             KeyframeTrack.fromJson(Map<String, dynamic>.from(t as Map)),
         ],
+        transitionIn: j['transitionIn'] is Map
+            ? ClipTransition.fromJson(Map<String, dynamic>.from(j['transitionIn'] as Map))
+            : const ClipTransition(),
+        transitionOut: j['transitionOut'] is Map
+            ? ClipTransition.fromJson(Map<String, dynamic>.from(j['transitionOut'] as Map))
+            : const ClipTransition(),
+        mask: j['mask'] is Map
+            ? ClipMask.fromJson(Map<String, dynamic>.from(j['mask'] as Map))
+            : const ClipMask(),
+        chromaKey: j['chromaKey'] is Map
+            ? ChromaKey.fromJson(Map<String, dynamic>.from(j['chromaKey'] as Map))
+            : const ChromaKey(),
+        colorGrade: j['colorGrade'] is Map
+            ? ColorGrade.fromJson(Map<String, dynamic>.from(j['colorGrade'] as Map))
+            : const ColorGrade(),
+        titleData: j['titleData'] is Map
+            ? TitleData.fromJson(Map<String, dynamic>.from(j['titleData'] as Map))
+            : null,
+        speedRamp: j['speedRamp'] is Map
+            ? SpeedRamp.fromJson(Map<String, dynamic>.from(j['speedRamp'] as Map))
+            : const SpeedRamp(),
       );
 }
 
-/// Back-compat alias used by older call sites / export path.
 typedef VideoClip = TimelineClip;

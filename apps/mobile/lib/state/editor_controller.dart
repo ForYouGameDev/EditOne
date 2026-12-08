@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/export_settings.dart';
+import '../models/effect_stack.dart';
 import '../models/keyframe.dart';
 import '../models/project.dart';
 import '../services/media_probe.dart';
@@ -555,6 +556,118 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
     _scheduleAutosave();
   }
+
+
+  // ------------------------------------------------------ creative tools
+
+  EditorTrack get textTrack =>
+      _project.tracks.firstWhere((t) => t.type == TrackType.text,
+          orElse: () => _project.tracks.first);
+
+  EditorTrack get audioTrack =>
+      _project.tracks.firstWhere((t) => t.type == TrackType.audio,
+          orElse: () => _project.tracks.first);
+
+  EditorTrack get overlayTrack =>
+      _project.tracks.firstWhere((t) => t.type == TrackType.overlay,
+          orElse: () => _project.tracks.first);
+
+  void addTextClip({String text = 'Title', int durationMs = 3000}) {
+    final start = positionMs;
+    final id = 'txt${_idCounter++}';
+    final clip = TimelineClip(
+      id: id,
+      path: '',
+      trackId: textTrack.id,
+      timelineStartMs: start,
+      sourceDurationMs: durationMs,
+      outMs: durationMs,
+      isText: true,
+      hasAudio: false,
+      titleData: TitleData(text: text),
+    );
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == textTrack.id ? t.copyWith(clips: [...t.clips, clip]) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: id);
+    selectedTrackId = textTrack.id;
+  }
+
+  Future<int> addAudio(List<String> paths) async {
+    isLoadingMedia = true;
+    notifyListeners();
+    var added = 0;
+    final assets = [..._project.assets];
+    final audioClips = [...audioTrack.clips];
+    var cursor = audioClips.isEmpty
+        ? 0
+        : audioClips.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
+
+    for (final path in paths) {
+      final info = await MediaProbe.probe(path);
+      // Audio files may report as no video — accept duration-only.
+      final dur = info?.durationMs ?? 0;
+      if (dur <= 0) continue;
+      final assetId = 'a${_idCounter++}';
+      assets.add(MediaAsset(
+        id: assetId,
+        uri: path,
+        type: TrackType.audio,
+        durationMs: dur,
+        width: info?.width ?? 0,
+        height: info?.height ?? 0,
+        hasAudio: true,
+      ));
+      final clipId = 'c${_idCounter++}';
+      audioClips.add(TimelineClip(
+        id: clipId,
+        path: path,
+        assetId: assetId,
+        trackId: audioTrack.id,
+        timelineStartMs: cursor,
+        sourceDurationMs: dur,
+        hasAudio: true,
+        isImage: false,
+      ));
+      cursor += dur;
+      added++;
+      selectedId = clipId;
+      selectedTrackId = audioTrack.id;
+    }
+    isLoadingMedia = false;
+    if (added > 0) {
+      final tracks = [
+        for (final t in _project.tracks)
+          t.id == audioTrack.id ? t.copyWith(clips: audioClips) : t,
+      ];
+      _commit(_project.copyWith(assets: assets, tracks: tracks));
+    } else {
+      notifyListeners();
+    }
+    return added;
+  }
+
+  void setTransitionOut(TransitionType type, {int durationMs = 500}) {
+    updateSelected((c) => c.copyWith(
+          transitionOut: ClipTransition(type: type, durationMs: durationMs),
+        ));
+  }
+
+  void setMask(ClipMask mask) => updateSelected((c) => c.copyWith(mask: mask));
+
+  void setChromaKey(ChromaKey key) =>
+      updateSelected((c) => c.copyWith(chromaKey: key));
+
+  void setColorGrade(ColorGrade grade) =>
+      updateSelected((c) => c.copyWith(colorGrade: grade));
+
+  void setSpeedRamp(SpeedRamp ramp) =>
+      updateSelected((c) => c.copyWith(speedRamp: ramp));
+
+  void setTitleData(TitleData data) =>
+      updateSelected((c) => c.copyWith(titleData: data));
+
 
   Future<void> _afterStructureChange() async {
     if (clips.isEmpty) {

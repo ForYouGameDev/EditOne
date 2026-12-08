@@ -55,6 +55,9 @@ class _ExportSheetState extends State<_ExportSheet> {
     if (!mounted) return;
     setState(() => _progress = null);
     if (result.success) {
+      if (result.validationNote != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.validationNote!)));
+      }
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
       messenger.showSnackBar(

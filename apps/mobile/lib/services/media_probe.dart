@@ -56,6 +56,17 @@ class MediaProbe {
         }
       }
 
+      // Audio-only file (music / voice).
+      if (!hasVideo && hasAudio && seconds > 0) {
+        return MediaInfo(
+          durationMs: (seconds * 1000).round(),
+          width: 0,
+          height: 0,
+          hasAudio: true,
+          isImage: false,
+        );
+      }
+
       // Still image: no (or zero) duration, or only image stream.
       final isImage = !hasVideo || seconds <= 0.05;
       if (isImage) {

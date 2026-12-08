@@ -71,13 +71,17 @@ const editTools = <Tool>[
   Tool('video_translator', 'Video translator', Icons.translate, ai: true),
   Tool('freeze', 'Freeze', Icons.pause_presentation_outlined),
   Tool('reverse', 'Reverse', Icons.replay, ready: true),
-  Tool('mask', 'Mask', Icons.vignette_outlined),
+  Tool('mask', 'Mask', Icons.vignette_outlined, ready: true),
   Tool('unlink', 'Unlink', Icons.link_off),
   Tool('transcript_clip', 'Transcript', Icons.subtitles_outlined),
 ];
 
 const effectTools = <Tool>[
   Tool('video_effects', 'Video effects', Icons.auto_fix_high, ready: true),
+  Tool('transitions', 'Transitions', Icons.animation, ready: true),
+  Tool('chroma_key', 'Chroma key', Icons.colorize, ready: true),
+  Tool('color_grade', 'Color grade', Icons.gradient, ready: true),
+  Tool('speed_ramp', 'Speed ramp', Icons.speed, ready: true),
   Tool('body_effects', 'Body effects', Icons.emoji_emotions_outlined),
   Tool('photo_effects', 'Photo effects', Icons.view_in_ar_outlined, isNew: true),
   Tool('ai_effects', 'AI effects', Icons.auto_awesome, ai: true),
@@ -85,10 +89,10 @@ const effectTools = <Tool>[
 
 const rootTools = <Tool>[
   Tool('edit', 'Edit', Icons.content_cut, children: editTools),
-  Tool('audio', 'Audio', Icons.music_note_outlined),
-  Tool('text', 'Text', Icons.title),
+  Tool('audio', 'Audio', Icons.music_note_outlined, ready: true),
+  Tool('text', 'Text', Icons.title, ready: true),
   Tool('effects', 'Effects', Icons.auto_awesome_outlined, children: effectTools),
-  Tool('overlay', 'Overlay', Icons.layers_outlined),
+  Tool('overlay', 'Overlay', Icons.layers_outlined, ready: true),
   Tool('captions', 'Captions', Icons.closed_caption_outlined),
   Tool('filters_root', 'Filters', Icons.filter_vintage_outlined, ready: true),
   Tool('adjust_root', 'Adjust', Icons.tune, ready: true),

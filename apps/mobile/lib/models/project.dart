@@ -308,8 +308,10 @@ class Project {
       updatedAt: now,
       tracks: [
         const EditorTrack(id: 't_video', type: TrackType.video, name: 'Video', order: 0),
-        const EditorTrack(id: 't_effect', type: TrackType.effect, name: 'Effects', order: 1),
-        const EditorTrack(id: 't_audio', type: TrackType.audio, name: 'Audio', order: 2),
+        const EditorTrack(id: 't_overlay', type: TrackType.overlay, name: 'Overlay', order: 1),
+        const EditorTrack(id: 't_effect', type: TrackType.effect, name: 'Effects', order: 2),
+        const EditorTrack(id: 't_text', type: TrackType.text, name: 'Text', order: 3),
+        const EditorTrack(id: 't_audio', type: TrackType.audio, name: 'Audio', order: 4),
       ],
     );
   }
