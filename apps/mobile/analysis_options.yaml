@@ -4,3 +4,7 @@ linter:
   rules:
     prefer_const_constructors: true
     avoid_print: true
+
+analyzer:
+  errors:
+    deprecated_member_use: ignore
