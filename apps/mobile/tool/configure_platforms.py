@@ -3,9 +3,9 @@
 
 Run from the project root, after `flutter create --platforms=android,ios .`:
 
-    python3 tool/configure_platforms.py
+    python3 tool/configure_platforms.py [--android-only]
 
-It sets Android minSdk 24, adds the permissions the app needs, sets the iOS
+It sets Android minSdk 25 and compile/target SDK 36, adds the permissions the app needs, sets the iOS
 deployment target and adds the photo-library usage strings. Every patch prints
 what it did; if a pattern is not found it prints WARN (and exits 1 at the end),
 because Flutter's templates change between versions.
@@ -13,6 +13,10 @@ because Flutter's templates change between versions.
 import glob
 import re
 import sys
+
+ANDROID_ONLY = "--android-only" in sys.argv
+MIN_SDK = 25
+TARGET_SDK = 36  # also used as compileSdk
 
 failed = False
 
@@ -37,18 +41,19 @@ def patch(path, fn, label):
 
 
 # ---------------------------------------------------------------- Android
-def min_sdk(text):
-    out, n1 = re.subn(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", text)
-    out, n2 = re.subn(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", out)
-    if n1 + n2:
-        return out
-    if re.search(r"minSdk(Version)?\s*=?\s*24\b", text):
-        return text
-    return None
+def sdk_levels(text):
+    out = text
+    changed = False
+    for key, value in (("minSdk", MIN_SDK), ("compileSdk", TARGET_SDK), ("targetSdk", TARGET_SDK)):
+        # Kotlin DSL: minSdk = flutter.minSdkVersion   Groovy: minSdkVersion flutter.minSdkVersion
+        out, n1 = re.subn(rf"\b{key}\s*=\s*[^\n]+", f"{key} = {value}", out)
+        out, n2 = re.subn(rf"\b{key}Version\s+[^\n]+", f"{key}Version {value}", out)
+        changed = changed or bool(n1 + n2)
+    return out if changed else None
 
 
 for gradle in glob.glob("android/app/build.gradle*"):
-    patch(gradle, min_sdk, "Android minSdk 24")
+    patch(gradle, sdk_levels, f"Android minSdk {MIN_SDK}, compile/target {TARGET_SDK}")
 
 PERMS = """    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
@@ -68,33 +73,35 @@ def manifest(text):
 
 patch("android/app/src/main/AndroidManifest.xml", manifest, "Android permissions")
 
-# -------------------------------------------------------------------- iOS
-IOS_VERSION = "14.0"
+if not ANDROID_ONLY:
+    # -------------------------------------------------------------------- iOS
+    IOS_VERSION = "14.0"
 
 
-def podfile(text):
-    out, n = re.subn(r"^#?\s*platform :ios, '[^']*'", f"platform :ios, '{IOS_VERSION}'", text, flags=re.M)
-    return out if n else f"platform :ios, '{IOS_VERSION}'\n" + text
+    def podfile(text):
+        out, n = re.subn(r"^#?\s*platform :ios, '[^']*'", f"platform :ios, '{IOS_VERSION}'", text, flags=re.M)
+        return out if n else f"platform :ios, '{IOS_VERSION}'\n" + text
 
 
-patch("ios/Podfile", podfile, "iOS deployment target")
+    patch("ios/Podfile", podfile, "iOS deployment target")
 
-PLIST = """\t<key>NSPhotoLibraryUsageDescription</key>
-\t<string>OpenCut needs access to your videos and photos so you can edit them.</string>
+    PLIST = """\t<key>NSPhotoLibraryUsageDescription</key>
+    \t<string>OpenCut needs access to your videos and photos so you can edit them.</string>
 \t<key>NSPhotoLibraryAddUsageDescription</key>
 \t<string>OpenCut saves your exported videos to your photo library.</string>
 """
 
 
-def plist(text):
-    if "NSPhotoLibraryUsageDescription" in text:
-        return text
-    i = text.rfind("</dict>")
-    if i < 0:
-        return None
-    return text[:i] + PLIST + text[i:]
+    def plist(text):
+        if "NSPhotoLibraryUsageDescription" in text:
+            return text
+        i = text.rfind("</dict>")
+        if i < 0:
+            return None
+        return text[:i] + PLIST + text[i:]
 
 
-patch("ios/Runner/Info.plist", plist, "iOS photo permissions")
+    patch("ios/Runner/Info.plist", plist, "iOS photo permissions")
+
 
 sys.exit(1 if failed else 0)
