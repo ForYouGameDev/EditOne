@@ -7,26 +7,36 @@ import 'package:video_player/video_player.dart';
 import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/export_settings.dart';
+import '../models/keyframe.dart';
+import '../models/project.dart';
 import '../services/media_probe.dart';
+import '../services/project_store.dart';
 
-/// All editor state: the main-track clips, the playhead, selection, undo/redo
-/// and the preview player.
+/// Multi-track editor state: project model, playhead, selection, undo/redo,
+/// keyframes and the preview player.
 ///
-/// Times named `...Ms` are milliseconds. "Timeline" time is after speed is
-/// applied, "source" time is inside the original file.
+/// Times named `...Ms` are milliseconds.
 class EditorController extends ChangeNotifier {
-  List<VideoClip> _clips = [];
-  final List<List<VideoClip>> _undo = [];
-  final List<List<VideoClip>> _redo = [];
+  EditorController({Project? project}) {
+    _project = project ??
+        Project.empty(id: 'p${DateTime.now().millisecondsSinceEpoch}');
+  }
+
+  Project _project;
+  final List<Project> _undo = [];
+  final List<Project> _redo = [];
+  final ProjectStore _store = const ProjectStore();
 
   String? selectedId;
-  AspectOption aspect = AspectOption.original;
-  double originalRatio = 16 / 9;
-  ExportSettings exportSettings = const ExportSettings();
+  String? selectedTrackId;
 
   int positionMs = 0;
   bool isPlaying = false;
   bool isLoadingMedia = false;
+  bool isSaving = false;
+
+  /// Which keyframe property graph is open in the UI (null = closed).
+  KeyProp? activeKeyProp;
 
   VideoPlayerController? _player;
   String? _playerPath;
@@ -34,51 +44,59 @@ class EditorController extends ChangeNotifier {
   int _loadToken = 0;
   bool _advancing = false;
   Timer? _ticker;
+  Timer? _autosave;
   int _idCounter = 0;
   bool _disposed = false;
 
   // ------------------------------------------------------------------ reads
 
-  List<VideoClip> get clips => List.unmodifiable(_clips);
+  Project get project => _project;
+  List<EditorTrack> get tracks => _project.tracks;
+  List<TimelineClip> get clips => _project.mainClips;
   VideoPlayerController? get player => _player;
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
-  bool get hasClips => _clips.isNotEmpty;
+  bool get hasClips => clips.isNotEmpty;
+  AspectOption get aspect => _project.aspect;
+  double get originalRatio => _project.originalRatio;
+  ExportSettings get exportSettings => _project.exportSettings;
+  int get totalMs => _project.totalMs;
 
-  int get totalMs => _clips.fold(0, (sum, c) => sum + c.timelineMs);
-
-  VideoClip? get selected {
-    for (final c in _clips) {
-      if (c.id == selectedId) return c;
+  TimelineClip? get selected {
+    for (final t in _project.tracks) {
+      for (final c in t.clips) {
+        if (c.id == selectedId) return c;
+      }
     }
     return null;
   }
 
-  /// VideoClip under the playhead (or the last one when at the very end).
-  VideoClip? get current {
-    if (_clips.isEmpty) return null;
-    return _clips[_locate(positionMs).index];
-  }
-
-  int clipStartMs(int index) {
-    var t = 0;
-    for (var i = 0; i < index; i++) {
-      t += _clips[i].timelineMs;
-    }
-    return t;
-  }
-
-  ({int index, int offsetMs}) _locate(int ms) {
-    var start = 0;
-    for (var i = 0; i < _clips.length; i++) {
-      final len = _clips[i].timelineMs;
-      if (ms < start + len || i == _clips.length - 1) {
-        return (index: i, offsetMs: (ms - start).clamp(0, len));
+  TimelineClip? get current {
+    final list = clips;
+    if (list.isEmpty) return null;
+    for (final c in list) {
+      if (positionMs >= c.timelineStartMs && positionMs < c.timelineEndMs) {
+        return c;
       }
-      start += len;
     }
-    return (index: 0, offsetMs: 0);
+    // Past the end → last clip.
+    return list.last;
   }
+
+  EditorTrack? trackById(String id) {
+    for (final t in _project.tracks) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  EditorTrack get videoTrack =>
+      _project.tracks.firstWhere((t) => t.type == TrackType.video,
+          orElse: () => _project.tracks.first);
+
+  EditorTrack get effectTrack =>
+      _project.tracks.firstWhere((t) => t.type == TrackType.effect,
+          orElse: () => _project.tracks.first);
 
   // ------------------------------------------------------------- importing
 
@@ -86,23 +104,55 @@ class EditorController extends ChangeNotifier {
     isLoadingMedia = true;
     notifyListeners();
     var added = 0;
-    final next = [..._clips];
+    final assets = [..._project.assets];
+    final videoClips = [...videoTrack.clips];
+    var cursor = videoClips.isEmpty
+        ? 0
+        : videoClips.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
+
     for (final path in paths) {
       final info = await MediaProbe.probe(path);
       if (info == null) continue;
-      if (next.isEmpty) originalRatio = info.ratio;
-      next.add(VideoClip(
-        id: 'c${_idCounter++}',
+      if (assets.isEmpty && videoClips.isEmpty) {
+        _project = _project.copyWith(originalRatio: info.ratio);
+      }
+      final assetId = 'a${_idCounter++}';
+      final type = info.isImage ? TrackType.image : TrackType.video;
+      assets.add(MediaAsset(
+        id: assetId,
+        uri: path,
+        type: type,
+        durationMs: info.durationMs,
+        width: info.width,
+        height: info.height,
+        hasAudio: info.hasAudio,
+      ));
+      final clipId = 'c${_idCounter++}';
+      videoClips.add(TimelineClip(
+        id: clipId,
         path: path,
+        assetId: assetId,
+        trackId: videoTrack.id,
+        timelineStartMs: cursor,
         sourceDurationMs: info.durationMs,
         hasAudio: info.hasAudio,
         isImage: info.isImage,
       ));
+      cursor += info.isImage
+          ? MediaProbe.defaultImageDurationMs
+          : info.durationMs;
       added++;
+      selectedId = clipId;
+      selectedTrackId = videoTrack.id;
     }
+
     isLoadingMedia = false;
     if (added > 0) {
-      _commit(next, select: next.last.id);
+      final tracks = [
+        for (final t in _project.tracks)
+          t.id == videoTrack.id ? t.copyWith(clips: videoClips) : t,
+      ];
+      _commit(_project.copyWith(assets: assets, tracks: tracks));
       await seek(positionMs);
     } else {
       notifyListeners();
@@ -110,50 +160,134 @@ class EditorController extends ChangeNotifier {
     return added;
   }
 
+  /// Place an effect segment on the Effects track covering the selected clip
+  /// (or current playhead region).
+  void addEffectClip(ClipEffect effect) {
+    final target = selected ?? current;
+    final start = target?.timelineStartMs ?? positionMs;
+    final dur = target?.timelineMs ?? 2000;
+    final id = 'e${_idCounter++}';
+    final clip = TimelineClip(
+      id: id,
+      path: '',
+      trackId: effectTrack.id,
+      timelineStartMs: start,
+      sourceDurationMs: dur,
+      outMs: dur,
+      isEffect: true,
+      hasAudio: false,
+      effects: [effect],
+    );
+    final next = [...effectTrack.clips, clip];
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == effectTrack.id ? t.copyWith(clips: next) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: id);
+    selectedTrackId = effectTrack.id;
+  }
+
+  // -------------------------------------------------------------- keyframes
+
+  void setActiveKeyProp(KeyProp? prop) {
+    activeKeyProp = prop;
+    notifyListeners();
+  }
+
+  /// Add or update a keyframe on the selected clip at the playhead.
+  void addKeyframeAtPlayhead(KeyProp prop, {double? value}) {
+    final clip = selected;
+    if (clip == null) return;
+    final local = (positionMs - clip.timelineStartMs).clamp(0, clip.timelineMs);
+    final v = value ?? clip.valueAt(prop, local);
+    final existing = clip.trackFor(prop);
+    final list = [...(existing?.keyframes ?? const <Keyframe>[])];
+    final idx = list.indexWhere((k) => (k.timeMs - local).abs() < 40);
+    if (idx >= 0) {
+      list[idx] = list[idx].copyWith(value: v);
+    } else {
+      list.add(Keyframe(id: 'k${_idCounter++}', timeMs: local, value: v));
+      list.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    }
+    final tracks = [
+      for (final t in clip.keyframeTracks)
+        if (t.property != prop) t,
+      KeyframeTrack(property: prop, keyframes: list),
+    ];
+    updateSelected((c) => c.copyWith(keyframeTracks: tracks));
+  }
+
+  void removeKeyframe(KeyProp prop, String keyframeId) {
+    final clip = selected;
+    if (clip == null) return;
+    final existing = clip.trackFor(prop);
+    if (existing == null) return;
+    final list = existing.keyframes.where((k) => k.id != keyframeId).toList();
+    final tracks = [
+      for (final t in clip.keyframeTracks)
+        if (t.property != prop) t,
+      if (list.isNotEmpty) KeyframeTrack(property: prop, keyframes: list),
+    ];
+    updateSelected((c) => c.copyWith(keyframeTracks: tracks));
+  }
+
+  void updateKeyframe(KeyProp prop, String keyframeId, {int? timeMs, double? value}) {
+    final clip = selected;
+    if (clip == null) return;
+    final existing = clip.trackFor(prop);
+    if (existing == null) return;
+    final list = [
+      for (final k in existing.keyframes)
+        k.id == keyframeId ? k.copyWith(timeMs: timeMs, value: value) : k,
+    ]..sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    final tracks = [
+      for (final t in clip.keyframeTracks)
+        if (t.property != prop) t,
+      KeyframeTrack(property: prop, keyframes: list),
+    ];
+    updateSelected((c) => c.copyWith(keyframeTracks: tracks));
+  }
+
   // -------------------------------------------------------------- playback
 
   Future<void> seek(int ms) async {
-    if (_clips.isEmpty) return;
+    if (clips.isEmpty) {
+      positionMs = 0;
+      notifyListeners();
+      return;
+    }
     positionMs = ms.clamp(0, totalMs);
-    final loc = _locate(positionMs);
+    final clip = current;
+    if (clip == null) {
+      notifyListeners();
+      return;
+    }
     final token = ++_loadToken;
-    final clip = _clips[loc.index];
 
-    // Still images have no video player – just update the active index.
-    if (clip.isImage) {
+    if (clip.isImage || clip.isEffect) {
       final old = _player;
       _player = null;
       _playerPath = null;
-      _activeIndex = loc.index;
+      _activeIndex = clips.indexOf(clip);
       await old?.dispose();
       if (token != _loadToken || _disposed) return;
       notifyListeners();
       return;
     }
 
-    final controller = await _ensurePlayer(loc.index);
+    final controller = await _ensurePlayer(clip);
     if (token != _loadToken || controller == null || _disposed) return;
-    await controller.seekTo(Duration(milliseconds: _sourceMs(loc.index, loc.offsetMs)));
-    await _applyClipToPlayer();
+    final local = positionMs - clip.timelineStartMs;
+    final sourceMs =
+        (clip.inMs + local * clip.speed).round().clamp(clip.inMs, clip.outMs);
+    await controller.seekTo(Duration(milliseconds: sourceMs));
+    await _applyClipToPlayer(clip);
     notifyListeners();
   }
 
-  int _sourceMs(int index, int offsetMs) {
-    final c = _clips[index];
-    // Preview always plays forward; reverse is only applied on export.
-    return (c.inMs + offsetMs * c.speed).round().clamp(c.inMs, c.outMs);
-  }
-
-  Future<VideoPlayerController?> _ensurePlayer(int index) async {
-    final clip = _clips[index];
-    if (clip.isImage) {
-      _activeIndex = index;
-      return null;
-    }
-    if (_player != null && _playerPath == clip.path) {
-      _activeIndex = index;
-      return _player;
-    }
+  Future<VideoPlayerController?> _ensurePlayer(TimelineClip clip) async {
+    if (clip.isImage || clip.isEffect) return null;
+    if (_player != null && _playerPath == clip.path) return _player;
     final old = _player;
     _player = null;
     _playerPath = null;
@@ -171,24 +305,24 @@ class EditorController extends ChangeNotifier {
     }
     _player = controller;
     _playerPath = clip.path;
-    _activeIndex = index;
     return controller;
   }
 
-  Future<void> _applyClipToPlayer() async {
+  Future<void> _applyClipToPlayer(TimelineClip c) async {
     final p = _player;
-    if (p == null || _activeIndex < 0 || _activeIndex >= _clips.length) return;
-    final c = _clips[_activeIndex];
-    await p.setVolume(c.volume.clamp(0.0, 1.0).toDouble());
+    if (p == null) return;
+    final local = (positionMs - c.timelineStartMs).clamp(0, c.timelineMs);
+    final vol = c.valueAt(KeyProp.volume, local).clamp(0.0, 1.0);
+    await p.setVolume(vol.toDouble());
     await p.setPlaybackSpeed(c.speed.clamp(0.25, 4.0).toDouble());
   }
 
   Future<void> play() async {
-    if (_clips.isEmpty) return;
+    if (clips.isEmpty) return;
     if (positionMs >= totalMs - 30) await seek(0);
     isPlaying = true;
     final clip = current;
-    if (clip != null && !clip.isImage) {
+    if (clip != null && !clip.isImage && !clip.isEffect) {
       final p = _player;
       if (p != null) await p.play();
     }
@@ -207,27 +341,30 @@ class EditorController extends ChangeNotifier {
   Future<void> togglePlay() => isPlaying ? pause() : play();
 
   Future<void> _tick() async {
-    if (!isPlaying || _advancing || _activeIndex < 0 || _activeIndex >= _clips.length) return;
-    final clip = _clips[_activeIndex];
+    if (!isPlaying || _advancing || _disposed) return;
+    final clip = current;
+    if (clip == null) {
+      await pause();
+      return;
+    }
 
-    // Still-image clips: advance the playhead with a wall-clock ticker.
-    if (clip.isImage) {
+    if (clip.isImage || clip.isEffect || _player == null) {
       positionMs = (positionMs + 33).clamp(0, totalMs);
-      final loc = _locate(positionMs);
-      if (loc.index != _activeIndex) {
-        _advancing = true;
-        try {
-          await seek(positionMs);
-          if (isPlaying && current != null && !current!.isImage) {
-            await _player?.play();
-          }
-        } finally {
-          _advancing = false;
-        }
-      } else if (positionMs >= totalMs) {
+      if (positionMs >= totalMs) {
         await pause();
       } else {
-        notifyListeners();
+        final next = current;
+        if (next != null && next.id != clip.id && !next.isImage && !next.isEffect) {
+          _advancing = true;
+          try {
+            await seek(positionMs);
+            if (isPlaying) await _player?.play();
+          } finally {
+            _advancing = false;
+          }
+        } else {
+          notifyListeners();
+        }
       }
       return;
     }
@@ -240,11 +377,12 @@ class EditorController extends ChangeNotifier {
     if (pos >= clip.outMs - 20 || local >= clip.timelineMs) {
       _advancing = true;
       try {
-        if (_activeIndex + 1 < _clips.length) {
-          await seek(clipStartMs(_activeIndex + 1));
+        final end = clip.timelineEndMs;
+        if (end < totalMs) {
+          await seek(end);
           if (isPlaying) {
-            final next = current;
-            if (next != null && !next.isImage) await _player?.play();
+            final n = current;
+            if (n != null && !n.isImage && !n.isEffect) await _player?.play();
           }
         } else {
           positionMs = totalMs;
@@ -255,112 +393,171 @@ class EditorController extends ChangeNotifier {
       }
       return;
     }
-    positionMs = clipStartMs(_activeIndex) + local.clamp(0, clip.timelineMs);
+    positionMs = clip.timelineStartMs + local.clamp(0, clip.timelineMs);
     notifyListeners();
   }
 
   // ------------------------------------------------------------- selection
 
-  void select(String? id) {
+  void select(String? id, {String? trackId}) {
     selectedId = id;
+    selectedTrackId = trackId;
     notifyListeners();
   }
 
   // ---------------------------------------------------------------- editing
 
-  void _commit(List<VideoClip> next, {String? select}) {
-    _undo.add(_clips);
+  void _commit(Project next, {String? select}) {
+    _undo.add(_project);
     if (_undo.length > 100) _undo.removeAt(0);
     _redo.clear();
-    _clips = next;
+    _project = next.copyWith(updatedAt: DateTime.now());
     if (select != null) selectedId = select;
-    if (selectedId != null && !_clips.any((c) => c.id == selectedId)) {
-      selectedId = null;
+    if (selectedId != null) {
+      final stillThere = _project.tracks.any((t) => t.clips.any((c) => c.id == selectedId));
+      if (!stillThere) selectedId = null;
     }
-    positionMs = positionMs.clamp(0, totalMs);
+    positionMs = positionMs.clamp(0, totalMs == 0 ? 0 : totalMs);
     notifyListeners();
-    unawaited(_applyClipToPlayer());
+    _scheduleAutosave();
+  }
+
+  void _scheduleAutosave() {
+    _autosave?.cancel();
+    _autosave = Timer(const Duration(seconds: 2), () async {
+      if (_disposed) return;
+      try {
+        await _store.save(_project);
+      } catch (_) {}
+    });
+  }
+
+  Future<void> saveNow() async {
+    isSaving = true;
+    notifyListeners();
+    try {
+      await _store.save(_project);
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
   }
 
   void undo() {
     if (_undo.isEmpty) return;
-    _redo.add(_clips);
-    _clips = _undo.removeLast();
-    positionMs = positionMs.clamp(0, totalMs);
+    _redo.add(_project);
+    _project = _undo.removeLast();
+    positionMs = positionMs.clamp(0, totalMs == 0 ? 0 : totalMs);
     notifyListeners();
     unawaited(seek(positionMs));
   }
 
   void redo() {
     if (_redo.isEmpty) return;
-    _undo.add(_clips);
-    _clips = _redo.removeLast();
-    positionMs = positionMs.clamp(0, totalMs);
+    _undo.add(_project);
+    _project = _redo.removeLast();
+    positionMs = positionMs.clamp(0, totalMs == 0 ? 0 : totalMs);
     notifyListeners();
     unawaited(seek(positionMs));
   }
 
-  /// Applies [change] to the selected clip (one undo step).
-  void updateSelected(VideoClip Function(VideoClip c) change) {
+  void updateSelected(TimelineClip Function(TimelineClip c) change) {
     final id = selectedId;
     if (id == null) return;
-    _commit([for (final c in _clips) c.id == id ? change(c) : c]);
+    final tracks = [
+      for (final t in _project.tracks)
+        t.copyWith(clips: [
+          for (final c in t.clips) c.id == id ? change(c) : c,
+        ]),
+    ];
+    _commit(_project.copyWith(tracks: tracks));
   }
 
-  /// Splits the clip under the playhead in two. Returns false if the playhead
-  /// is too close to a clip edge.
   bool split() {
-    if (_clips.isEmpty) return false;
-    final loc = _locate(positionMs);
-    final c = _clips[loc.index];
-    const minPiece = 100; // ms on the timeline
-    if (loc.offsetMs < minPiece || c.timelineMs - loc.offsetMs < minPiece) {
-      return false;
-    }
-    final delta = (loc.offsetMs * c.speed).round();
-    final VideoClip first;
-    final VideoClip second;
-    if (c.reversed) {
-      // Reversed: the timeline-first piece plays the END of the trimmed range.
-      final cut = c.outMs - delta;
-      first = c.copyWith(id: 'c${_idCounter++}', inMs: cut);
-      second = c.copyWith(id: 'c${_idCounter++}', outMs: cut);
+    final clip = selected ?? current;
+    if (clip == null || clip.isEffect) return false;
+    final local = positionMs - clip.timelineStartMs;
+    const minPiece = 100;
+    if (local < minPiece || clip.timelineMs - local < minPiece) return false;
+    final delta = (local * clip.speed).round();
+    final TimelineClip first;
+    final TimelineClip second;
+    if (clip.reversed) {
+      final cut = clip.outMs - delta;
+      first = clip.copyWith(id: 'c${_idCounter++}', inMs: cut);
+      second = clip.copyWith(
+        id: 'c${_idCounter++}',
+        outMs: cut,
+        timelineStartMs: clip.timelineStartMs + first.timelineMs,
+      );
     } else {
-      final cut = c.inMs + delta;
-      first = c.copyWith(id: 'c${_idCounter++}', outMs: cut);
-      second = c.copyWith(id: 'c${_idCounter++}', inMs: cut);
+      final cut = clip.inMs + delta;
+      first = clip.copyWith(id: 'c${_idCounter++}', outMs: cut);
+      second = clip.copyWith(
+        id: 'c${_idCounter++}',
+        inMs: cut,
+        timelineStartMs: clip.timelineStartMs + first.timelineMs,
+      );
     }
-    final next = [..._clips]..replaceRange(loc.index, loc.index + 1, [first, second]);
-    _commit(next, select: second.id);
+    final trackId = clip.trackId ?? videoTrack.id;
+    final tracks = [
+      for (final t in _project.tracks)
+        if (t.id == trackId)
+          t.copyWith(clips: [
+            for (final c in t.clips)
+              if (c.id == clip.id) ...[first, second] else c,
+          ])
+        else
+          t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: second.id);
     return true;
   }
 
   void deleteSelected() {
     final id = selectedId;
     if (id == null) return;
-    _commit(_clips.where((c) => c.id != id).toList());
+    final tracks = [
+      for (final t in _project.tracks)
+        t.copyWith(clips: t.clips.where((c) => c.id != id).toList()),
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+    selectedId = null;
     unawaited(_afterStructureChange());
   }
 
   void duplicateSelected() {
-    final i = _clips.indexWhere((c) => c.id == selectedId);
-    if (i < 0) return;
-    final copy = _clips[i].copyWith(id: 'c${_idCounter++}');
-    _commit([..._clips]..insert(i + 1, copy), select: copy.id);
+    final clip = selected;
+    if (clip == null) return;
+    final copy = clip.copyWith(
+      id: 'c${_idCounter++}',
+      timelineStartMs: clip.timelineEndMs,
+    );
+    final trackId = clip.trackId ?? videoTrack.id;
+    final tracks = [
+      for (final t in _project.tracks)
+        if (t.id == trackId)
+          t.copyWith(clips: [...t.clips, copy])
+        else
+          t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: copy.id);
   }
 
   void setAspect(AspectOption a) {
-    aspect = a;
+    _project = _project.copyWith(aspect: a, updatedAt: DateTime.now());
     notifyListeners();
+    _scheduleAutosave();
   }
 
   void setExportSettings(ExportSettings s) {
-    exportSettings = s;
+    _project = _project.copyWith(exportSettings: s, updatedAt: DateTime.now());
     notifyListeners();
+    _scheduleAutosave();
   }
 
   Future<void> _afterStructureChange() async {
-    if (_clips.isEmpty) {
+    if (clips.isEmpty) {
       await pause();
       final old = _player;
       _player = null;
@@ -377,6 +574,7 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
+    _autosave?.cancel();
     _player?.dispose();
     super.dispose();
   }

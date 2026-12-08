@@ -36,6 +36,7 @@ const editTools = <Tool>[
   Tool('volume', 'Volume', Icons.volume_up_outlined, ready: true),
   Tool('animations', 'Animations', Icons.play_circle_outline),
   Tool('clip_effects', 'Effects', Icons.auto_awesome_outlined, ready: true),
+  Tool('keyframes', 'Keyframes', Icons.show_chart, ready: true),
   Tool('delete', 'Delete', Icons.delete_outline, ready: true),
   Tool('speed', 'Speed', Icons.speed, ready: true),
   Tool('beats', 'Beats', Icons.flag_outlined),

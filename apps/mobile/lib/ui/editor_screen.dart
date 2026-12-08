@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,9 +8,11 @@ import 'package:video_player/video_player.dart';
 import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/export_settings.dart';
+import '../models/keyframe.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
 import 'export_sheet.dart';
+import 'keyframe_editor.dart';
 import 'timeline_view.dart';
 import 'tool_bar.dart';
 
@@ -28,13 +31,15 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    _ed.addMedia(widget.initialPaths).then((added) {
-      if (added == 0 && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not read those photos/videos')),
-        );
-      }
-    });
+    if (widget.initialPaths.isNotEmpty) {
+      _ed.addMedia(widget.initialPaths).then((added) {
+        if (added == 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not read those photos/videos')),
+          );
+        }
+      });
+    }
   }
 
   @override
@@ -60,13 +65,11 @@ class _EditorScreenState extends State<EditorScreen> {
               ListTile(
                 leading: const Icon(Icons.photo_library_outlined),
                 title: const Text('Photos'),
-                subtitle: const Text('From gallery'),
                 onTap: () => Navigator.pop(ctx, 'photos'),
               ),
               ListTile(
                 leading: const Icon(Icons.video_library_outlined),
                 title: const Text('Videos'),
-                subtitle: const Text('From gallery'),
                 onTap: () => Navigator.pop(ctx, 'videos'),
               ),
               ListTile(
@@ -117,7 +120,10 @@ class _EditorScreenState extends State<EditorScreen> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final leave = !_ed.hasClips || await _confirmLeave();
-        if (leave && context.mounted) Navigator.of(context).pop();
+        if (leave && context.mounted) {
+          await _ed.saveNow();
+          if (context.mounted) Navigator.of(context).pop();
+        }
       },
       child: Scaffold(
         body: SafeArea(
@@ -129,7 +135,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 Expanded(child: _Preview(editor: _ed)),
                 _TransportBar(editor: _ed),
                 SizedBox(
-                  height: 168,
+                  height: 200,
                   child: Row(
                     children: [
                       _SideButtons(editor: _ed),
@@ -151,7 +157,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Leave editor?'),
-        content: const Text('Projects are not saved yet. Your edits will be lost.'),
+        content: const Text('Project will be autosaved. Leave?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Leave')),
@@ -175,7 +181,19 @@ class _TopBar extends StatelessWidget {
       child: Row(
         children: [
           IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
+          if (editor.isSaving)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
           const Spacer(),
+          IconButton(
+            tooltip: 'Keyframes',
+            onPressed: editor.selected == null
+                ? null
+                : () => KeyframeEditor.open(context, editor),
+            icon: const Icon(Icons.show_chart),
+          ),
           InkWell(
             onTap: () => showExportSheet(context, editor),
             borderRadius: BorderRadius.circular(8),
@@ -207,8 +225,6 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// Preview of the current clip. Brightness/contrast/saturation/opacity and the
-/// Mono filter are shown live; effects and the other filters render on export.
 class _Preview extends StatelessWidget {
   const _Preview({required this.editor});
 
@@ -227,27 +243,45 @@ class _Preview extends StatelessWidget {
       );
     }
 
-    // Still image preview.
+    final local = (editor.positionMs - clip.timelineStartMs).clamp(0, clip.timelineMs);
+    final opacity = clip.valueAt(KeyProp.opacity, local);
+    final scale = clip.valueAt(KeyProp.scale, local);
+    final posX = clip.valueAt(KeyProp.positionX, local);
+    final posY = clip.valueAt(KeyProp.positionY, local);
+    final rotation = clip.valueAt(KeyProp.rotation, local);
+    final brightness = clip.valueAt(KeyProp.brightness, local);
+    final contrast = clip.valueAt(KeyProp.contrast, local);
+    final saturation = clip.valueAt(KeyProp.saturation, local);
+
+    Widget content;
     if (clip.isImage) {
       final ratio = editor.aspect.ratio ?? editor.originalRatio;
-      Widget image = Image.file(
+      content = Image.file(
         File(clip.path),
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 48)),
       );
-      image = ColorFiltered(colorFilter: _colorFilter(clip), child: image);
-      if (clip.opacity < 1) image = Opacity(opacity: clip.opacity, child: image);
+      content = _applyLooks(content, clip, opacity, brightness, contrast, saturation);
+      content = _applyTransform(content, scale, posX, posY, rotation);
       return Center(
         child: AspectRatio(
           aspectRatio: ratio,
-          child: ColoredBox(color: Colors.black, child: image),
+          child: ColoredBox(color: Colors.black, child: content),
+        ),
+      );
+    }
+
+    if (clip.isEffect) {
+      return Center(
+        child: Text(
+          clip.effects.map((e) => e.label).join(' · '),
+          style: const TextStyle(color: AppColors.effectTrack),
         ),
       );
     }
 
     final player = editor.player;
     if (player == null || !player.value.isInitialized) {
-      // Avoid infinite spinner when a clip failed to open.
       if (editor.hasClips && !editor.isLoadingMedia) {
         return const Center(
           child: Text('Could not open media', style: TextStyle(color: AppColors.textDim)),
@@ -257,7 +291,7 @@ class _Preview extends StatelessWidget {
     }
 
     final ratio = editor.aspect.ratio ?? player.value.aspectRatio;
-    Widget video = FittedBox(
+    content = FittedBox(
       fit: BoxFit.contain,
       child: SizedBox(
         width: player.value.size.width,
@@ -265,30 +299,52 @@ class _Preview extends StatelessWidget {
         child: VideoPlayer(player),
       ),
     );
-    video = ColorFiltered(colorFilter: _colorFilter(clip), child: video);
-    if (clip.opacity < 1) video = Opacity(opacity: clip.opacity, child: video);
+    content = _applyLooks(content, clip, opacity, brightness, contrast, saturation);
+    content = _applyTransform(content, scale, posX, posY, rotation);
     return Center(
       child: AspectRatio(
         aspectRatio: ratio,
-        child: ColoredBox(color: Colors.black, child: video),
+        child: ColoredBox(color: Colors.black, child: content),
       ),
     );
   }
 
-  ColorFilter _colorFilter(VideoClip c) {
-    final sat = c.filter == ClipFilter.mono ? 0.0 : c.saturation;
-    // saturation matrix
+  Widget _applyLooks(
+    Widget child,
+    TimelineClip clip,
+    double opacity,
+    double brightness,
+    double contrast,
+    double saturation,
+  ) {
+    final sat = clip.filter == ClipFilter.mono ? 0.0 : saturation;
     const lr = 0.2126, lg = 0.7152, lb = 0.0722;
     final inv = 1 - sat;
-    final con = c.contrast;
-    final bri = c.brightness * 255;
+    final con = contrast;
+    final bri = brightness * 255;
     final t = 128 * (1 - con) + bri;
-    return ColorFilter.matrix([
-      (lr * inv + sat) * con, lg * inv * con, lb * inv * con, 0, t,
-      lr * inv * con, (lg * inv + sat) * con, lb * inv * con, 0, t,
-      lr * inv * con, lg * inv * con, (lb * inv + sat) * con, 0, t,
-      0, 0, 0, 1, 0,
-    ]);
+    child = ColorFiltered(
+      colorFilter: ColorFilter.matrix([
+        (lr * inv + sat) * con, lg * inv * con, lb * inv * con, 0, t,
+        lr * inv * con, (lg * inv + sat) * con, lb * inv * con, 0, t,
+        lr * inv * con, lg * inv * con, (lb * inv + sat) * con, 0, t,
+        0, 0, 0, 1, 0,
+      ]),
+      child: child,
+    );
+    if (opacity < 1) child = Opacity(opacity: opacity.clamp(0.0, 1.0), child: child);
+    return child;
+  }
+
+  Widget _applyTransform(Widget child, double scale, double posX, double posY, double rotationDeg) {
+    return Transform(
+      alignment: Alignment.center,
+      transform: Matrix4.identity()
+        ..translate(posX * 100, posY * 100)
+        ..rotateZ(rotationDeg * math.pi / 180)
+        ..scale(scale),
+      child: child,
+    );
   }
 }
 
@@ -322,7 +378,6 @@ class _TransportBar extends StatelessWidget {
   }
 }
 
-/// Left column next to the timeline: "Mute clip" like CapCut.
 class _SideButtons extends StatelessWidget {
   const _SideButtons({required this.editor});
 
@@ -333,9 +388,9 @@ class _SideButtons extends StatelessWidget {
     final sel = editor.selected;
     final muted = sel != null && sel.volume == 0;
     return SizedBox(
-      width: 64,
+      width: 56,
       child: Padding(
-        padding: const EdgeInsets.only(top: 22),
+        padding: const EdgeInsets.only(top: 8),
         child: Column(
           children: [
             InkWell(
@@ -345,11 +400,22 @@ class _SideButtons extends StatelessWidget {
               child: Column(
                 children: [
                   Icon(muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
-                      color: sel == null ? AppColors.textDim : AppColors.text),
+                      color: sel == null ? AppColors.textDim : AppColors.text, size: 20),
                   const SizedBox(height: 2),
-                  Text(muted ? 'Unmute' : 'Mute\nclip',
+                  Text(muted ? 'Unmute' : 'Mute',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 10, height: 1.1)),
+                      style: const TextStyle(fontSize: 9, height: 1.1)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: sel == null ? null : () => KeyframeEditor.open(context, editor),
+              child: const Column(
+                children: [
+                  Icon(Icons.show_chart, size: 20),
+                  SizedBox(height: 2),
+                  Text('Keys', textAlign: TextAlign.center, style: TextStyle(fontSize: 9, height: 1.1)),
                 ],
               ),
             ),

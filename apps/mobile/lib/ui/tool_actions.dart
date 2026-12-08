@@ -6,6 +6,7 @@ import '../models/clip.dart';
 import '../services/export_service.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
+import 'keyframe_editor.dart';
 import 'tools.dart';
 
 /// Runs a toolbar tool against the editor. Tools that are not built yet show a
@@ -71,6 +72,8 @@ class ToolActions {
         _filters(context, ed);
       case 'clip_effects' || 'video_effects':
         _effects(context, ed);
+      case 'keyframes':
+        KeyframeEditor.open(context, ed);
       case 'aspect':
         _aspect(context, ed);
       case 'extract_audio':
@@ -205,11 +208,10 @@ class ToolActions {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Video effects', style: TextStyle(fontSize: 16)),
+              const Text('Effects', style: TextStyle(fontSize: 16)),
               const SizedBox(height: 4),
               const Text(
-                'Applies to the whole selected clip. More effect packs (Trending, New Year, '
-                'Magic cutout...) come later.',
+                'Tap an effect to place it on the Effects track (same span as the selected clip).',
                 style: TextStyle(color: AppColors.textDim, fontSize: 12),
               ),
               const SizedBox(height: 12),
@@ -221,11 +223,16 @@ class ToolActions {
                     FilterChip(
                       label: Text(e.label),
                       selected: active.contains(e),
-                      onSelected: (on) => ed.updateSelected((c) {
-                        final next = [...c.effects]..remove(e);
-                        if (on) next.add(e);
-                        return c.copyWith(effects: next);
-                      }),
+                      onSelected: (on) {
+                        ed.addEffectClip(e);
+                        if (on && ed.selected != null && !ed.selected!.isEffect) {
+                          ed.updateSelected((c) {
+                            final next = [...c.effects]..remove(e);
+                            next.add(e);
+                            return c.copyWith(effects: next);
+                          });
+                        }
+                      },
                     ),
                 ],
               ),
