@@ -28,17 +28,22 @@ jobs:
           channel: stable
           cache: true
       - name: Generate platform folders
-        run: flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
+        run: flutter create --platforms=android,ios --org com.foryougamedev --project-name clippercut .
+      - name: Remove generated counter-app test
+        # flutter create adds test/widget_test.dart (counter demo, expects MyApp); ours is test/app_smoke_test.dart
+        run: rm -f test/widget_test.dart
       - name: Configure platforms
         run: python3 tool/configure_platforms.py --android-only
       - run: flutter pub get
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
       - run: flutter analyze
       - run: flutter test
       - name: Build APK
         run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: opencut-android-apk
+          name: clippercut-android-apk
           path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
 
   ios:
@@ -50,8 +55,12 @@ jobs:
           channel: stable
           cache: true
       - name: Generate platform folders
-        run: flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
+        run: flutter create --platforms=android,ios --org com.foryougamedev --project-name clippercut .
+      - name: Remove generated counter-app test
+        run: rm -f test/widget_test.dart
       - run: flutter pub get
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
       - name: Generate Podfile
         run: flutter build ios --config-only --no-codesign
       - name: Configure platforms
@@ -62,5 +71,5 @@ jobs:
         run: cd build/ios/iphoneos && zip -r Runner-unsigned.zip Runner.app
       - uses: actions/upload-artifact@v4
         with:
-          name: opencut-ios-unsigned
+          name: clippercut-ios-unsigned
           path: apps/mobile/build/ios/iphoneos/Runner-unsigned.zip
