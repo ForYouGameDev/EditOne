@@ -7,16 +7,16 @@ import 'ui/home_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
-  runApp(const OpenCutApp());
+  runApp(const ClipperCutApp());
 }
 
-class OpenCutApp extends StatelessWidget {
-  const OpenCutApp({super.key});
+class ClipperCutApp extends StatelessWidget {
+  const ClipperCutApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'OpenCut',
+      title: 'ClipperCut',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: const HomeScreen(),

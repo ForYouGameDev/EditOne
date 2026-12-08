@@ -5,8 +5,9 @@ Run from the project root, after `flutter create --platforms=android,ios .`:
 
     python3 tool/configure_platforms.py [--android-only]
 
-It sets Android minSdk 25 and compile/target SDK 36, adds the permissions the app needs, sets the iOS
-deployment target and adds the photo-library usage strings. Every patch prints
+It sets Android minSdk 25 and compile/target SDK 36, adds the permissions the app needs, sets the
+app name (ClipperCut) on Android and iOS, sets the iOS deployment target and adds the photo-library
+usage strings. Every patch prints
 what it did; if a pattern is not found it prints WARN (and exits 1 at the end),
 because Flutter's templates change between versions.
 """
@@ -15,6 +16,7 @@ import re
 import sys
 
 ANDROID_ONLY = "--android-only" in sys.argv
+APP_NAME = "ClipperCut"
 MIN_SDK = 25
 TARGET_SDK = 36  # also used as compileSdk
 
@@ -63,12 +65,15 @@ PERMS = """    <uses-permission android:name="android.permission.READ_MEDIA_VIDE
 
 
 def manifest(text):
-    if "READ_MEDIA_VIDEO" in text:
-        return text
-    i = text.find("<application")
-    if i < 0:
-        return None
-    return text[:i] + PERMS + "    " + text[i:]
+    out = text
+    if "READ_MEDIA_VIDEO" not in out:
+        i = out.find("<application")
+        if i < 0:
+            return None
+        out = out[:i] + PERMS + "    " + out[i:]
+    # launcher name shown under the icon
+    out, n = re.subn(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', out, count=1)
+    return out if n else None
 
 
 patch("android/app/src/main/AndroidManifest.xml", manifest, "Android permissions")
@@ -85,20 +90,26 @@ if not ANDROID_ONLY:
 
     patch("ios/Podfile", podfile, "iOS deployment target")
 
-    PLIST = """\t<key>NSPhotoLibraryUsageDescription</key>
-    \t<string>OpenCut needs access to your videos and photos so you can edit them.</string>
+    PLIST = f"""\t<key>NSPhotoLibraryUsageDescription</key>
+\t<string>{APP_NAME} needs access to your videos and photos so you can edit them.</string>
 \t<key>NSPhotoLibraryAddUsageDescription</key>
-\t<string>OpenCut saves your exported videos to your photo library.</string>
+\t<string>{APP_NAME} saves your exported videos to your photo library.</string>
 """
 
 
     def plist(text):
-        if "NSPhotoLibraryUsageDescription" in text:
-            return text
-        i = text.rfind("</dict>")
-        if i < 0:
-            return None
-        return text[:i] + PLIST + text[i:]
+        out = text
+        if "NSPhotoLibraryUsageDescription" not in out:
+            i = out.rfind("</dict>")
+            if i < 0:
+                return None
+            out = out[:i] + PLIST + out[i:]
+        # home-screen name
+        for key in ("CFBundleDisplayName", "CFBundleName"):
+            out = re.sub(
+                rf"(<key>{key}</key>\s*<string>)[^<]*(</string>)", rf"\g<1>{APP_NAME}\g<2>", out
+            )
+        return out
 
 
     patch("ios/Runner/Info.plist", plist, "iOS photo permissions")

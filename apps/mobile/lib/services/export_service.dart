@@ -37,7 +37,7 @@ class ExportService {
     final ext = settings.kind == ExportKind.gif ? 'gif' : 'mp4';
     final out = p.join(
       dir.path,
-      'opencut_${DateTime.now().millisecondsSinceEpoch}.$ext',
+      'clippercut_${DateTime.now().millisecondsSinceEpoch}.$ext',
     );
 
     final List<String> args;

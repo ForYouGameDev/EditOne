@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:opencut_mobile/models/aspect.dart';
-import 'package:opencut_mobile/models/clip.dart';
-import 'package:opencut_mobile/models/export_settings.dart';
-import 'package:opencut_mobile/services/ffmpeg_command.dart';
+import 'package:clippercut/models/aspect.dart';
+import 'package:clippercut/models/clip.dart';
+import 'package:clippercut/models/export_settings.dart';
+import 'package:clippercut/services/ffmpeg_command.dart';
 
 VideoClip clip(String id, {String path = '/a.mp4', double speed = 1, bool audio = true}) =>
     VideoClip(id: id, path: path, sourceDurationMs: 10000, hasAudio: audio, speed: speed);

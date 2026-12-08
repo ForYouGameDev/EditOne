@@ -27,7 +27,21 @@ class HomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 24),
-              const Text('OpenCut', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.asset(
+                      'assets/logo/clippercut_icon.png',
+                      width: 48,
+                      height: 48,
+                      errorBuilder: (context, error, stackTrace) => const SizedBox(width: 48, height: 48),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Text('ClipperCut', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
+                ],
+              ),
               const SizedBox(height: 4),
               const Text('Video editor', style: TextStyle(color: AppColors.textDim)),
               const Spacer(),

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B1B2F"/><stop offset="1" stop-color="#0B0B12"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6DF0FF"/><stop offset="1" stop-color="#18C8DA"/>
+    </linearGradient>
+    <linearGradient id="purple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9A80FF"/><stop offset="1" stop-color="#6C4DF6"/>
+    </linearGradient>
+    <clipPath id="clipLeft"><polygon points="0,0 731.4,0 292.6,1024 0,1024"/></clipPath>
+    <clipPath id="clipRight"><polygon points="731.4,0 1024,0 1024,1024 292.6,1024"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+    <g transform="translate(-5 -24)"><g clip-path="url(#clipLeft)"><polygon points="392,312 392,712 742,512" fill="url(#cyan)" stroke="url(#cyan)" stroke-width="44" stroke-linejoin="round"/></g></g>
+    <g transform="translate(5 24)"><g clip-path="url(#clipRight)"><polygon points="392,312 392,712 742,512" fill="url(#purple)" stroke="url(#purple)" stroke-width="44" stroke-linejoin="round"/></g></g>
+
+</svg>

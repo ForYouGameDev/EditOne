@@ -1,4 +1,4 @@
-# OpenCut Mobile (Flutter)
+# ClipperCut (Flutter)
 
 CapCut-style video editor for Android and iOS. Editing runs on-device with FFmpeg.
 
@@ -31,9 +31,11 @@ That includes everything marked with the AI sparkle: they need models or a cloud
 You need Flutter (stable). The `android/` and `ios/` folders are generated, not committed:
 
 ```sh
-flutter create --platforms=android,ios --org com.foryougamedev --project-name opencut_mobile .
+flutter create --platforms=android,ios --org com.foryougamedev --project-name clippercut .
 python3 tool/configure_platforms.py
+rm -f test/widget_test.dart      # counter demo that `flutter create` adds; it breaks analyze
 flutter pub get
+dart run flutter_launcher_icons  # app icon from assets/icon
 flutter test
 flutter run                      # on a connected device
 flutter build apk --release      # Android APK
