@@ -45,6 +45,7 @@ class _ExportSheetState extends State<_ExportSheet> {
     });
     final result = await _service.export(
       clips: ed.clips,
+      effects: ed.effectClips,
       settings: s,
       aspect: ed.aspect,
       originalRatio: ed.originalRatio,

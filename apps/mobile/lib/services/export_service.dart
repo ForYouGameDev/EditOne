@@ -33,6 +33,7 @@ class ExportService {
     required AspectOption aspect,
     required double originalRatio,
     required void Function(double progress) onProgress,
+    List<VideoClip> effects = const [],
   }) async {
     final dir = await getTemporaryDirectory();
     final ext = settings.kind == ExportKind.gif ? 'gif' : 'mp4';
@@ -49,6 +50,7 @@ class ExportService {
         aspect: aspect,
         outputPath: out,
         originalRatio: originalRatio,
+        effects: effects,
       );
     } on ArgumentError catch (e) {
       return ExportResult.failed(e.message.toString());

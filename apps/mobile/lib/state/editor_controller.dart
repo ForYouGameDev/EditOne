@@ -9,7 +9,9 @@ import '../models/clip.dart';
 import '../models/export_settings.dart';
 import '../models/effect_stack.dart';
 import '../models/project.dart';
+import '../models/picked_media.dart';
 import '../services/media_probe.dart';
+import '../services/photo_service.dart';
 import '../services/project_store.dart';
 
 /// Multi-track editor state: project model, playhead, selection, undo/redo,
@@ -33,6 +35,12 @@ class EditorController extends ChangeNotifier {
   bool isPlaying = false;
   bool isLoadingMedia = false;
   bool isSaving = false;
+
+  /// True while a video is being opened for the preview.
+  bool previewLoading = false;
+
+  /// True when the current video could not be opened by the player.
+  bool previewFailed = false;
 
   /// Which keyframe property graph is open in the UI (null = closed).
   KeyProp? activeKeyProp;
@@ -98,72 +106,132 @@ class EditorController extends ChangeNotifier {
 
   // ------------------------------------------------------------- importing
 
-  Future<int> addMedia(List<String> paths) async {
+  /// Imports picked videos/photos onto the main track. Never leaves the UI in
+  /// a "loading" state: every file is wrapped in try/catch + a timeout, and the
+  /// flag is always reset. Returns how many files were added.
+  Future<int> addMedia(List<PickedMedia> picked) async {
     isLoadingMedia = true;
     notifyListeners();
     var added = 0;
-    final assets = [..._project.assets];
-    final videoClips = [...videoTrack.clips];
-    var cursor = videoClips.isEmpty
-        ? 0
-        : videoClips.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
+    try {
+      final assets = [..._project.assets];
+      final videoClips = [...videoTrack.clips];
+      var cursor = videoClips.isEmpty
+          ? 0
+          : videoClips.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
 
-    for (final path in paths) {
-      final info = await MediaProbe.probe(path);
-      if (info == null) continue;
-      if (assets.isEmpty && videoClips.isEmpty) {
-        _project = _project.copyWith(originalRatio: info.ratio);
+      for (final item in picked) {
+        try {
+          String path = item.path;
+          int durationMs;
+          int width;
+          int height;
+          bool hasAudio = false;
+          final bool isImage;
+
+          if (item.isPhoto || _looksLikeImage(item.path)) {
+            final photo = await PhotoService.prepare(item.path)
+                .timeout(const Duration(seconds: 30), onTimeout: () => null);
+            if (photo == null) continue;
+            path = photo.path;
+            width = photo.width;
+            height = photo.height;
+            durationMs = MediaProbe.defaultImageDurationMs;
+            isImage = true;
+          } else {
+            final info = await MediaProbe.probe(item.path)
+                .timeout(const Duration(seconds: 30), onTimeout: () => null);
+            if (info == null) continue;
+            width = info.width;
+            height = info.height;
+            durationMs = info.durationMs;
+            hasAudio = info.hasAudio;
+            isImage = info.isImage;
+          }
+
+          final ratio = height == 0 ? 16 / 9 : width / height;
+          if (assets.isEmpty && videoClips.isEmpty) {
+            _project = _project.copyWith(originalRatio: ratio);
+          }
+          final assetId = 'a${_idCounter++}';
+          assets.add(MediaAsset(
+            id: assetId,
+            uri: path,
+            type: isImage ? TrackType.image : TrackType.video,
+            durationMs: durationMs,
+            width: width,
+            height: height,
+            hasAudio: hasAudio,
+          ));
+          final clipId = 'c${_idCounter++}';
+          videoClips.add(TimelineClip(
+            id: clipId,
+            path: path,
+            assetId: assetId,
+            trackId: videoTrack.id,
+            timelineStartMs: cursor,
+            sourceDurationMs: durationMs,
+            hasAudio: hasAudio,
+            isImage: isImage,
+          ));
+          cursor += durationMs;
+          added++;
+          selectedId = clipId;
+          selectedTrackId = videoTrack.id;
+        } catch (_) {
+          // Skip a file we cannot read; the others still import.
+        }
       }
-      final assetId = 'a${_idCounter++}';
-      final type = info.isImage ? TrackType.image : TrackType.video;
-      assets.add(MediaAsset(
-        id: assetId,
-        uri: path,
-        type: type,
-        durationMs: info.durationMs,
-        width: info.width,
-        height: info.height,
-        hasAudio: info.hasAudio,
-      ));
-      final clipId = 'c${_idCounter++}';
-      videoClips.add(TimelineClip(
-        id: clipId,
-        path: path,
-        assetId: assetId,
-        trackId: videoTrack.id,
-        timelineStartMs: cursor,
-        sourceDurationMs: info.durationMs,
-        hasAudio: info.hasAudio,
-        isImage: info.isImage,
-      ));
-      cursor += info.isImage
-          ? MediaProbe.defaultImageDurationMs
-          : info.durationMs;
-      added++;
-      selectedId = clipId;
-      selectedTrackId = videoTrack.id;
-    }
 
-    isLoadingMedia = false;
-    if (added > 0) {
-      final tracks = [
-        for (final t in _project.tracks)
-          t.id == videoTrack.id ? t.copyWith(clips: videoClips) : t,
-      ];
-      _commit(_project.copyWith(assets: assets, tracks: tracks));
-      await seek(positionMs);
-    } else {
+      if (added > 0) {
+        final vt = videoTrack.id;
+        final tracks = [
+          for (final t in _project.tracks)
+            t.id == vt ? t.copyWith(clips: videoClips) : t,
+        ];
+        _commit(_project.copyWith(assets: assets, tracks: tracks));
+      }
+    } finally {
+      isLoadingMedia = false;
       notifyListeners();
+    }
+    if (added > 0) {
+      try {
+        await seek(positionMs);
+      } catch (_) {}
     }
     return added;
   }
 
-  /// Place an effect segment on the Effects track covering the selected clip
-  /// (or current playhead region).
-  void addEffectClip(ClipEffect effect) {
-    final target = selected ?? current;
-    final start = target?.timelineStartMs ?? positionMs;
-    final dur = target?.timelineMs ?? 2000;
+  static bool _looksLikeImage(String path) {
+    final l = path.toLowerCase();
+    return const ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.bmp', '.gif']
+        .any(l.endsWith);
+  }
+
+  // ---------------------------------------------------------- effects layer
+
+  /// Effects on the Effects layer (own timeline track), ordered by start.
+  List<TimelineClip> get effectClips => _project.effectClips;
+
+  /// Effect clips active at [ms].
+  List<TimelineClip> effectsAt(int ms) => [
+        for (final e in _project.effectClips)
+          if (ms >= e.timelineStartMs && ms < e.timelineEndMs) e,
+      ];
+
+  /// Places an effect from the registry on the Effects layer. Starts at the
+  /// playhead and lasts [durationMs] (default 2 s), clipped to the project.
+  void addEffect(String effectId, {int durationMs = 2000}) {
+    final total = totalMs;
+    if (total <= 0) return;
+    var start = positionMs.clamp(0, total - 100).toInt();
+    var dur = durationMs;
+    if (start + dur > total) dur = total - start;
+    if (dur < 100) {
+      start = 0;
+      dur = total < durationMs ? total : durationMs;
+    }
     final id = 'e${_idCounter++}';
     final clip = TimelineClip(
       id: id,
@@ -174,15 +242,41 @@ class EditorController extends ChangeNotifier {
       outMs: dur,
       isEffect: true,
       hasAudio: false,
-      effects: [effect],
+      effectId: effectId,
     );
+    final et = effectTrack.id;
     final next = [...effectTrack.clips, clip];
     final tracks = [
       for (final t in _project.tracks)
-        t.id == effectTrack.id ? t.copyWith(clips: next) : t,
+        t.id == et ? t.copyWith(clips: next) : t,
     ];
     _commit(_project.copyWith(tracks: tracks), select: id);
-    selectedTrackId = effectTrack.id;
+    selectedTrackId = et;
+  }
+
+  /// Moves/resizes an effect block. Keeps it inside [0, totalMs] of the
+  /// MAIN timeline (effects never make the project longer).
+  void setEffectRange(String id, {required int startMs, required int endMs}) {
+    final mainEnd = _project.mainClips.isEmpty
+        ? 0
+        : _project.mainClips.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
+    if (mainEnd <= 0) return;
+    var s = startMs.clamp(0, mainEnd - 100).toInt();
+    var e = endMs.clamp(s + 100, mainEnd).toInt();
+    if (e - s < 100) s = e - 100;
+    final dur = e - s;
+    final tracks = [
+      for (final t in _project.tracks)
+        t.type == TrackType.effect
+            ? t.copyWith(clips: [
+                for (final c in t.clips)
+                  c.id == id
+                      ? c.copyWith(timelineStartMs: s, inMs: 0, outMs: dur, speed: 1.0)
+                      : c,
+              ])
+            : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks));
   }
 
   // -------------------------------------------------------------- keyframes
@@ -263,6 +357,8 @@ class EditorController extends ChangeNotifier {
     final token = ++_loadToken;
 
     if (clip.isImage || clip.isEffect) {
+      previewLoading = false;
+      previewFailed = false;
       final old = _player;
       _player = null;
       _playerPath = null;
@@ -272,8 +368,18 @@ class EditorController extends ChangeNotifier {
       return;
     }
 
-    final controller = await _ensurePlayer(clip);
-    if (token != _loadToken || controller == null || _disposed) return;
+    previewLoading = _player == null || _playerPath != clip.path;
+    previewFailed = false;
+    if (previewLoading) notifyListeners();
+    final controller = await _ensurePlayer(clip)
+        .timeout(const Duration(seconds: 20), onTimeout: () => null);
+    if (token != _loadToken || _disposed) return;
+    previewLoading = false;
+    if (controller == null) {
+      previewFailed = true;
+      notifyListeners();
+      return;
+    }
     final local = positionMs - clip.timelineStartMs;
     final sourceMs =
         (clip.inMs + local * clip.speed).round().clamp(clip.inMs, clip.outMs);

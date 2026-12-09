@@ -41,6 +41,7 @@ class TimelineClip {
     this.isImage = false,
     this.isEffect = false,
     this.isText = false,
+    this.effectId,
     this.inMs = 0,
     int? outMs,
     this.speed = 1.0,
@@ -75,6 +76,9 @@ class TimelineClip {
   final bool isImage;
   final bool isEffect;
   final bool isText;
+
+  /// For effect-track clips: id of the effect in `EffectRegistry`.
+  final String? effectId;
   final int timelineStartMs;
   final int inMs;
   final int outMs;
@@ -99,6 +103,21 @@ class TimelineClip {
   final ColorGrade colorGrade;
   final TitleData? titleData;
   final SpeedRamp speedRamp;
+
+  /// Registry id of this effect-layer clip. Older projects stored the effect
+  /// in [effects] instead of [effectId]; this maps them across.
+  String? get registryEffectId {
+    if (effectId != null) return effectId;
+    if (effects.isEmpty) return null;
+    return switch (effects.first) {
+      ClipEffect.fadeIn => 'fade_in',
+      ClipEffect.fadeOut => 'fade_out',
+      ClipEffect.blur => 'blur',
+      ClipEffect.vignette => 'vignette',
+      ClipEffect.shake => 'shake',
+      ClipEffect.grain => 'grain',
+    };
+  }
 
   int get trimmedMs => outMs - inMs;
   int get timelineMs => (trimmedMs / speed).round().clamp(1, 1 << 30);
@@ -171,6 +190,7 @@ class TimelineClip {
       isImage: isImage,
       isEffect: isEffect,
       isText: isText,
+      effectId: effectId,
       timelineStartMs: timelineStartMs ?? this.timelineStartMs,
       inMs: inMs ?? this.inMs,
       outMs: outMs ?? this.outMs,
@@ -208,6 +228,7 @@ class TimelineClip {
         'isImage': isImage,
         'isEffect': isEffect,
         'isText': isText,
+        'effectId': effectId,
         'timelineStartMs': timelineStartMs,
         'inMs': inMs,
         'outMs': outMs,
@@ -244,6 +265,7 @@ class TimelineClip {
         isImage: j['isImage'] as bool? ?? false,
         isEffect: j['isEffect'] as bool? ?? false,
         isText: j['isText'] as bool? ?? false,
+        effectId: j['effectId'] as String?,
         timelineStartMs: j['timelineStartMs'] as int? ?? 0,
         inMs: j['inMs'] as int? ?? 0,
         outMs: j['outMs'] as int?,

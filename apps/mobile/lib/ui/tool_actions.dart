@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../effects/effect_registry.dart';
 import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/effect_stack.dart';
@@ -22,7 +23,8 @@ class ToolActions {
       return;
     }
     // Everything except aspect ratio works on the selected clip.
-    final needsClip = tool.id != 'aspect' && tool.id != 'split' && tool.id != 'text' && tool.id != 'audio';
+    final noClipNeeded = const {'aspect', 'split', 'text', 'audio', 'clip_effects', 'video_effects'};
+    final needsClip = !noClipNeeded.contains(tool.id);
     if (needsClip && ed.selected == null) {
       _toast(context, 'Select a clip on the timeline first');
       return;
@@ -216,48 +218,63 @@ class ToolActions {
     );
   }
 
+  /// Effects live on their own layer. The list comes from [EffectRegistry], so
+  /// adding an effect there is all that is needed for it to appear here.
   static void _effects(BuildContext context, EditorController ed) {
+    if (!ed.hasClips) {
+      _toast(context, 'Add a video or photo first');
+      return;
+    }
+    final cats = EffectRegistry.categories;
     _sheet(
       context,
-      ListenableBuilder(
-        listenable: ed,
-        builder: (context, _) {
-          final active = ed.selected?.effects ?? const <ClipEffect>[];
-          return Column(
-            mainAxisSize: MainAxisSize.min,
+      DefaultTabController(
+        length: cats.length,
+        child: SizedBox(
+          height: 300,
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Effects', style: TextStyle(fontSize: 16)),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               const Text(
-                'Tap an effect to place it on the Effects track (same span as the selected clip).',
+                'Tap an effect to add it on the Effects layer at the playhead. '
+                'Drag it on the timeline to move it, drag its edges to change the length.',
                 style: TextStyle(color: AppColors.textDim, fontSize: 12),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final e in ClipEffect.values)
-                    FilterChip(
-                      label: Text(e.label),
-                      selected: active.contains(e),
-                      onSelected: (on) {
-                        ed.addEffectClip(e);
-                        if (on && ed.selected != null && !ed.selected!.isEffect) {
-                          ed.updateSelected((c) {
-                            final next = [...c.effects]..remove(e);
-                            next.add(e);
-                            return c.copyWith(effects: next);
-                          });
-                        }
-                      },
-                    ),
-                ],
+              TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                indicatorColor: AppColors.accent,
+                tabs: [for (final c in cats) Tab(text: c)],
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    for (final c in cats)
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            for (final e in EffectRegistry.inCategory(c))
+                              ActionChip(
+                                label: Text(e.label),
+                                onPressed: () {
+                                  ed.addEffect(e.id);
+                                  Navigator.of(context).pop();
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }

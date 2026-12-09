@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../effects/effect_registry.dart';
 import '../models/clip.dart';
 import '../models/project.dart';
 import '../services/thumbnail_service.dart';
@@ -30,6 +31,11 @@ class _TimelineViewState extends State<TimelineView> {
   final ScrollController _scroll = ScrollController();
   final Map<String, Future<String?>> _thumbs = {};
   bool _userScrolling = false;
+
+  // Effect block being dragged/resized (committed once, when the finger lifts).
+  String? _dragId;
+  int _dragStart = 0;
+  int _dragEnd = 0;
 
   EditorController get ed => widget.editor;
 
@@ -159,8 +165,31 @@ class _TimelineViewState extends State<TimelineView> {
     );
   }
 
+  /// Greedy lane assignment so overlapping effects sit on separate rows.
+  Map<String, int> _effectLanes(List<TimelineClip> list) {
+    final lanes = <String, int>{};
+    final laneEnds = <int>[];
+    final sorted = [...list]..sort((a, b) => a.timelineStartMs.compareTo(b.timelineStartMs));
+    for (final c in sorted) {
+      final s = c.id == _dragId ? _dragStart : c.timelineStartMs;
+      final e = c.id == _dragId ? _dragEnd : c.timelineEndMs;
+      var lane = laneEnds.indexWhere((end) => end <= s);
+      if (lane < 0) {
+        laneEnds.add(e);
+        lane = laneEnds.length - 1;
+      } else {
+        laneEnds[lane] = e;
+      }
+      lanes[c.id] = lane;
+    }
+    return lanes;
+  }
+
   Widget _trackRow(EditorTrack track) {
-    final h = _trackHeight(track.type);
+    final isFx = track.type == TrackType.effect;
+    final lanes = isFx ? _effectLanes(track.clips) : const <String, int>{};
+    final laneCount = lanes.isEmpty ? 1 : lanes.values.reduce((a, b) => a > b ? a : b) + 1;
+    final h = isFx ? laneCount * (_effectHeight + 2) : _trackHeight(track.type);
     return SizedBox(
       height: h,
       child: Stack(
@@ -179,17 +208,150 @@ class _TimelineViewState extends State<TimelineView> {
                   track.name,
                   style: TextStyle(
                     fontSize: 9,
-                    color: track.type == TrackType.effect
-                        ? AppColors.effectTrack
-                        : AppColors.textDim,
+                    color: isFx ? AppColors.effectTrack : AppColors.textDim,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
           ),
-          for (final c in track.clips) _clipBlock(c, track, h),
+          for (final c in track.clips)
+            if (c.isEffect)
+              _effectBlock(c, track, (lanes[c.id] ?? 0) * (_effectHeight + 2))
+            else
+              _clipBlock(c, track, h),
         ],
+      ),
+    );
+  }
+
+  int get _mainEnd {
+    final list = ed.clips;
+    if (list.isEmpty) return 0;
+    return list.map((c) => c.timelineEndMs).reduce((a, b) => a > b ? a : b);
+  }
+
+  int _pxToMs(double px) => (px / _pxPerSecond * 1000).round();
+
+  void _beginDrag(TimelineClip c) {
+    _dragId = c.id;
+    _dragStart = c.timelineStartMs;
+    _dragEnd = c.timelineEndMs;
+    ed.select(c.id, trackId: c.trackId);
+  }
+
+  void _endDrag() {
+    final id = _dragId;
+    if (id == null) return;
+    final s = _dragStart;
+    final e = _dragEnd;
+    setState(() => _dragId = null);
+    ed.setEffectRange(id, startMs: s, endMs: e);
+  }
+
+  /// Effect block on the Effects layer: drag the body to move, drag either
+  /// edge to resize.
+  Widget _effectBlock(TimelineClip c, EditorTrack track, double top) {
+    final selected = c.id == ed.selectedId;
+    final dragging = c.id == _dragId;
+    final start = dragging ? _dragStart : c.timelineStartMs;
+    final end = dragging ? _dragEnd : c.timelineEndMs;
+    final width = _msToPx(end - start).clamp(28.0, 100000.0).toDouble();
+    final id = c.registryEffectId;
+    final label = (id == null ? null : EffectRegistry.byId(id)?.label) ?? 'Effect';
+    final mainEnd = _mainEnd;
+    const minMs = 100;
+    const handle = 14.0;
+
+    return Positioned(
+      left: _msToPx(start),
+      top: top,
+      child: SizedBox(
+        width: width,
+        height: _effectHeight,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => ed.select(selected ? null : c.id, trackId: track.id),
+                onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                onHorizontalDragUpdate: (d) {
+                  final len = _dragEnd - _dragStart;
+                  var s = _dragStart + _pxToMs(d.delta.dx);
+                  s = s.clamp(0, (mainEnd - len).clamp(0, 1 << 30)).toInt();
+                  setState(() {
+                    _dragStart = s;
+                    _dragEnd = s + len;
+                  });
+                },
+                onHorizontalDragEnd: (_) => _endDrag(),
+                onHorizontalDragCancel: _endDrag,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.effectTrack,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: selected || dragging ? Colors.white : Colors.transparent,
+                      width: 1.5,
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: handle - 2),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10),
+                  ),
+                ),
+              ),
+            ),
+            if (selected || dragging) ...[
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: handle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                  onHorizontalDragUpdate: (d) => setState(() {
+                    final s = (_dragStart + _pxToMs(d.delta.dx))
+                        .clamp(0, _dragEnd - minMs)
+                        .toInt();
+                    _dragStart = s;
+                  }),
+                  onHorizontalDragEnd: (_) => _endDrag(),
+                  onHorizontalDragCancel: _endDrag,
+                  child: const Align(
+                    child: Icon(Icons.chevron_left, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: handle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                  onHorizontalDragUpdate: (d) => setState(() {
+                    final e = (_dragEnd + _pxToMs(d.delta.dx))
+                        .clamp(_dragStart + minMs, mainEnd > _dragStart + minMs ? mainEnd : _dragStart + minMs)
+                        .toInt();
+                    _dragEnd = e;
+                  }),
+                  onHorizontalDragEnd: (_) => _endDrag(),
+                  onHorizontalDragCancel: _endDrag,
+                  child: const Align(
+                    child: Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

@@ -2,24 +2,26 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/aspect.dart';
 import '../models/clip.dart';
+import '../effects/effect_registry.dart';
 import '../models/export_settings.dart';
 import '../models/keyframe.dart';
+import '../models/picked_media.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
 import 'export_sheet.dart';
 import 'keyframe_editor.dart';
+import 'media_picker_screen.dart';
 import 'timeline_view.dart';
 import 'tool_bar.dart';
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.initialPaths});
+  const EditorScreen({super.key, required this.initialMedia});
 
-  final List<String> initialPaths;
+  final List<PickedMedia> initialMedia;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -31,8 +33,8 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialPaths.isNotEmpty) {
-      _ed.addMedia(widget.initialPaths).then((added) {
+    if (widget.initialMedia.isNotEmpty) {
+      _ed.addMedia(widget.initialMedia).then((added) {
         if (added == 0 && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Could not read those photos/videos')),
@@ -49,63 +51,11 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _addMedia() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: AppColors.panel,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Add media', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Photos'),
-                onTap: () => Navigator.pop(ctx, 'photos'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.video_library_outlined),
-                title: const Text('Videos'),
-                onTap: () => Navigator.pop(ctx, 'videos'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.perm_media_outlined),
-                title: const Text('Photos & Videos'),
-                onTap: () => Navigator.pop(ctx, 'both'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final picked = await Navigator.of(context).push<List<PickedMedia>>(
+      MaterialPageRoute(builder: (_) => const MediaPickerScreen()),
     );
-    if (choice == null || !mounted) return;
-
-    final picker = ImagePicker();
-    List<XFile> files;
-    switch (choice) {
-      case 'photos':
-        files = await picker.pickMultiImage();
-      case 'videos':
-        final all = await picker.pickMultipleMedia();
-        files = all.where((f) {
-          final p = f.path.toLowerCase();
-          return p.endsWith('.mp4') ||
-              p.endsWith('.mov') ||
-              p.endsWith('.mkv') ||
-              p.endsWith('.webm') ||
-              p.endsWith('.avi') ||
-              p.endsWith('.3gp') ||
-              p.endsWith('.m4v');
-        }).toList();
-      default:
-        files = await picker.pickMultipleMedia();
-    }
-    if (files.isEmpty || !mounted) return;
-    final added = await _ed.addMedia([for (final f in files) f.path]);
+    if (picked == null || picked.isEmpty || !mounted) return;
+    final added = await _ed.addMedia(picked);
     if (added == 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not read those files')),
@@ -253,6 +203,24 @@ class _Preview extends StatelessWidget {
     final contrast = clip.valueAt(KeyProp.contrast, local);
     final saturation = clip.valueAt(KeyProp.saturation, local);
 
+    // Effects layer: every effect active at the playhead wraps the frame.
+    Widget fx(Widget frame) {
+      for (final e in editor.effectsAt(editor.positionMs)) {
+        final id = e.registryEffectId;
+        final def = id == null ? null : EffectRegistry.byId(id);
+        final preview = def?.preview;
+        if (preview == null) continue;
+        frame = preview(
+          frame,
+          EffectPreviewContext(
+            localSeconds: (editor.positionMs - e.timelineStartMs) / 1000.0,
+            durationSeconds: e.timelineMs / 1000.0,
+          ),
+        );
+      }
+      return frame;
+    }
+
     Widget content;
     if (clip.isImage) {
       final ratio = editor.aspect.ratio ?? editor.originalRatio;
@@ -266,26 +234,19 @@ class _Preview extends StatelessWidget {
       return Center(
         child: AspectRatio(
           aspectRatio: ratio,
-          child: ColoredBox(color: Colors.black, child: content),
+          child: ClipRect(child: ColoredBox(color: Colors.black, child: fx(content))),
         ),
       );
     }
 
     if (clip.isEffect) {
-      return Center(
-        child: Text(
-          clip.effects.map((e) => e.label).join(' · '),
-          style: const TextStyle(color: AppColors.effectTrack),
-        ),
-      );
+      return const _PreviewMessage('Effect');
     }
 
     final player = editor.player;
     if (player == null || !player.value.isInitialized) {
-      if (editor.hasClips && !editor.isLoadingMedia) {
-        return const Center(
-          child: Text('Could not open media', style: TextStyle(color: AppColors.textDim)),
-        );
+      if (editor.previewFailed) {
+        return const _PreviewMessage('Could not open this video');
       }
       return const Center(child: CircularProgressIndicator());
     }
@@ -304,7 +265,7 @@ class _Preview extends StatelessWidget {
     return Center(
       child: AspectRatio(
         aspectRatio: ratio,
-        child: ColoredBox(color: Colors.black, child: content),
+        child: ClipRect(child: ColoredBox(color: Colors.black, child: fx(content))),
       ),
     );
   }
@@ -346,6 +307,16 @@ class _Preview extends StatelessWidget {
       child: child,
     );
   }
+}
+
+class _PreviewMessage extends StatelessWidget {
+  const _PreviewMessage(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Center(child: Text(text, style: const TextStyle(color: AppColors.textDim)));
 }
 
 class _TransportBar extends StatelessWidget {

@@ -1,3 +1,4 @@
+import '../effects/effect_registry.dart';
 import '../models/aspect.dart';
 import '../models/clip.dart';
 import '../models/effect_stack.dart';
@@ -47,6 +48,7 @@ class FfmpegCommand {
     required AspectOption aspect,
     required String outputPath,
     double originalRatio = 16 / 9,
+    List<VideoClip> effects = const [],
   }) {
     // Only media clips participate in the video concat (skip pure effect/text markers).
     final media = clips.where((c) => !c.isEffect && !c.isText && c.path.isNotEmpty).toList();
@@ -86,8 +88,14 @@ class FfmpegCommand {
     }
     fc.write(
       'concat=n=${media.length}:v=1:a=${isGif ? 0 : 1}'
-      '${isGif ? '[vcat]' : '[vout][aout]'}',
+      '${isGif ? '[vcat]' : '[vcat][aout]'}',
     );
+
+    // Effects layer: applied on top of the joined video, each only between its
+    // own start and end time.
+    final fx = _effectChain(effects, size, 'vcat');
+    if (fx.chain.isNotEmpty) fc.write(';${fx.chain}');
+    final lastLabel = fx.outLabel;
 
     final args = <String>['-y'];
     for (final path in inputIndex.keys) {
@@ -101,7 +109,7 @@ class FfmpegCommand {
 
     if (isGif) {
       fc.write(
-        ';[vcat]fps=15,scale=480:-1:flags=lanczos,split[g1][g2];'
+        ';[$lastLabel]fps=15,scale=480:-1:flags=lanczos,split[g1][g2];'
         '[g1]palettegen[pal];[g2][pal]paletteuse[vout]',
       );
       args
@@ -113,7 +121,7 @@ class FfmpegCommand {
     final mbps = settings.bitrateMbps;
     args
       ..addAll(['-filter_complex', fc.toString()])
-      ..addAll(['-map', '[vout]', '-map', '[aout]'])
+      ..addAll(['-map', '[$lastLabel]', '-map', '[aout]'])
       ..addAll([
         '-c:v', 'libx264',
         '-preset', 'veryfast',
@@ -127,6 +135,40 @@ class FfmpegCommand {
         outputPath,
       ]);
     return args;
+  }
+
+  /// Chains one `split → trim → effect → overlay` stage per effect-layer clip.
+  static ({String chain, String outLabel}) _effectChain(
+    List<VideoClip> effects,
+    ({int width, int height}) size,
+    String inputLabel,
+  ) {
+    final parts = <String>[];
+    var cur = inputLabel;
+    var n = 0;
+    final sorted = [...effects]
+      ..sort((a, b) => a.timelineStartMs.compareTo(b.timelineStartMs));
+    for (final e in sorted) {
+      final id = e.registryEffectId;
+      final def = id == null ? null : EffectRegistry.byId(id);
+      if (def == null || e.timelineMs <= 0) continue; // unknown id: skip
+      final ctx = EffectContext(
+        width: size.width,
+        height: size.height,
+        durationSeconds: e.timelineMs / 1000.0,
+      );
+      final out = 'fxo$n';
+      parts.add(
+        '[$cur]split=2[fxm$n][fxb$n];'
+        '[fxb$n]trim=start=${_s(e.timelineStartMs)}:end=${_s(e.timelineEndMs)},setpts=PTS-STARTPTS,'
+        '${def.filter(ctx)},scale=${size.width}:${size.height},setsar=1,format=yuv420p,'
+        'setpts=PTS+${_s(e.timelineStartMs)}/TB[fxv$n];'
+        '[fxm$n][fxv$n]overlay=eof_action=pass:repeatlast=0[$out]',
+      );
+      cur = out;
+      n++;
+    }
+    return (chain: parts.join(';'), outLabel: cur);
   }
 
   static List<String> extractAudio(String path, String outputPath) =>

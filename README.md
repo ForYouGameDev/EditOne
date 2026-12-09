@@ -4,7 +4,10 @@ CapCut-style video editor for Android and iOS. Editing runs on-device with FFmpe
 
 ## What works in this first version
 
-- Import one or more videos, put them on a single timeline (tap **+** to add more)
+- Gallery picker with separate **Videos** and **Photos** sections (tap to select several; the number shows the order)
+- Import videos and photos onto the timeline (tap **+** to add more)
+- Separate **Effects layer** on the timeline: effects have their own blocks you can drag to move and resize by the edges (overlapping effects stack in rows)
+- 15 effects (Trending / Classic). To add one, add a single `EffectDef` to `lib/effects/effect_registry.dart`
 - Timeline with fixed centre playhead: drag to scrub, play/pause, undo/redo
 - Tools: Split, Delete, Duplicate, Speed, Volume, Mute clip, Reverse, Opacity, Adjust
   (brightness/contrast/saturation), Filters, Video effects (fade in/out, blur, vignette,
@@ -19,7 +22,7 @@ That includes everything marked with the AI sparkle: they need models or a cloud
 
 - Preview shows brightness/contrast/saturation/opacity/Mono live. Effects, the other filters and
   Reverse show only in the exported file.
-- Effects apply to a whole clip, not a time range. No trim handles yet (use Split + Delete).
+- Effect-layer blocks have live preview only for effects that define `preview` (Shake, Blur, Flash, Fade, Vignette, Mirror, Negative, B&W, Sepia); the rest show in the exported file. No trim handles on clips yet (use Split + Delete).
 - One video track. No audio/text/sticker/overlay tracks yet.
 - Projects are not saved to disk yet.
 - "AI ultra HD" is only a Lanczos upscale + sharpen, not an AI model.
