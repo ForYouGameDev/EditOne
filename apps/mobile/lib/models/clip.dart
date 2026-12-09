@@ -49,6 +49,8 @@ class TimelineClip {
     this.reversed = false,
     this.opacity = 1.0,
     this.scale = 1.0,
+    this.flipH = false,
+    this.flipV = false,
     this.positionX = 0.0,
     this.positionY = 0.0,
     this.rotation = 0.0,
@@ -87,6 +89,8 @@ class TimelineClip {
   final bool reversed;
   final double opacity;
   final double scale;
+  final bool flipH;
+  final bool flipV;
   final double positionX;
   final double positionY;
   final double rotation;
@@ -162,6 +166,8 @@ class TimelineClip {
     bool? reversed,
     double? opacity,
     double? scale,
+    bool? flipH,
+    bool? flipV,
     double? positionX,
     double? positionY,
     double? rotation,
@@ -199,6 +205,8 @@ class TimelineClip {
       reversed: reversed ?? this.reversed,
       opacity: opacity ?? this.opacity,
       scale: scale ?? this.scale,
+      flipH: flipH ?? this.flipH,
+      flipV: flipV ?? this.flipV,
       positionX: positionX ?? this.positionX,
       positionY: positionY ?? this.positionY,
       rotation: rotation ?? this.rotation,
@@ -237,6 +245,8 @@ class TimelineClip {
         'reversed': reversed,
         'opacity': opacity,
         'scale': scale,
+        'flipH': flipH,
+        'flipV': flipV,
         'positionX': positionX,
         'positionY': positionY,
         'rotation': rotation,
@@ -274,6 +284,8 @@ class TimelineClip {
         reversed: j['reversed'] as bool? ?? false,
         opacity: (j['opacity'] as num?)?.toDouble() ?? 1.0,
         scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
+        flipH: j['flipH'] as bool? ?? false,
+        flipV: j['flipV'] as bool? ?? false,
         positionX: (j['positionX'] as num?)?.toDouble() ?? 0.0,
         positionY: (j['positionY'] as num?)?.toDouble() ?? 0.0,
         rotation: (j['rotation'] as num?)?.toDouble() ?? 0.0,

@@ -39,6 +39,11 @@ class ToolActions {
         ed.duplicateSelected();
       case 'reverse':
         ed.updateSelected((c) => c.copyWith(reversed: !c.reversed));
+      case 'flip':
+        _flip(context, ed);
+      case 'ripple_delete':
+        ed.deleteSelected(ripple: true);
+        _toast(context, 'Clip removed (ripple)');
         _toast(context, 'Reverse is applied on export (preview plays forward)');
       case 'volume':
         _slider(
@@ -78,6 +83,26 @@ class ToolActions {
         _effects(context, ed);
       case 'keyframes':
         KeyframeEditor.open(context, ed);
+      case 'remove_bg':
+        _removeBg(context, ed);
+      case 'freeze':
+        ed.freezeFrame();
+        _toast(context, 'Freeze frame added at playhead');
+      case 'crop':
+        _crop(context, ed);
+      case 'transform':
+        _transform(context, ed);
+      case 'replace':
+        _replace(context, ed);
+      case 'motion_blur':
+        ed.updateSelected((c) {
+          final next = [...c.effects];
+          if (!next.contains(ClipEffect.blur)) next.add(ClipEffect.blur);
+          return c.copyWith(effects: next);
+        });
+        _toast(context, 'Blur effect toggled on clip');
+      case 'overlay_clip':
+        _toast(context, 'Use Overlay track — add media then drag on timeline');
       case 'text':
         ed.addTextClip();
         _toast(context, 'Text clip added on Text track — edit in Keyframes/Adjust');
@@ -480,6 +505,263 @@ class ToolActions {
                 style: TextStyle(fontSize: 11, color: AppColors.textDim)),
           ],
         ),
+      ),
+    );
+  }
+
+
+  static void _removeBg(BuildContext context, EditorController ed) {
+    var key = ed.selected?.chromaKey ??
+        const ChromaKey(enabled: true, similarity: 0.12, blend: 0.08);
+    if (!key.enabled) {
+      key = key.copyWith(enabled: true);
+    }
+    _sheet(
+      context,
+      StatefulBuilder(
+        builder: (context, setState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Remove background',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              const Text(
+                'Color-key removal (best on green/blue screens). Full AI matting needs an on-device model later.',
+                style: TextStyle(fontSize: 12, color: AppColors.textDim),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Enable remove BG'),
+                value: key.enabled,
+                onChanged: (v) {
+                  setState(() => key = key.copyWith(enabled: v));
+                  ed.enableRemoveBg(
+                    enabled: v,
+                    similarity: key.similarity,
+                    blend: key.blend,
+                    hue: key.hue,
+                  );
+                },
+              ),
+              const Text('Key color preset'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final entry in <(String, double)>[
+                    ('Green', 120),
+                    ('Blue', 220),
+                    ('Black', 0),
+                    ('White', 0),
+                  ])
+                    ActionChip(
+                      label: Text(entry.$1),
+                      onPressed: () {
+                        setState(() => key = key.copyWith(enabled: true, hue: entry.$2));
+                        ed.enableRemoveBg(
+                          enabled: true,
+                          hue: entry.$2,
+                          similarity: key.similarity,
+                          blend: key.blend,
+                        );
+                      },
+                    ),
+                ],
+              ),
+              Text('Similarity ${key.similarity.toStringAsFixed(2)}'),
+              Slider(
+                value: key.similarity.clamp(0.01, 0.5),
+                min: 0.01,
+                max: 0.5,
+                onChanged: (v) => setState(() => key = key.copyWith(similarity: v)),
+                onChangeEnd: (v) => ed.enableRemoveBg(
+                  enabled: true,
+                  similarity: v,
+                  blend: key.blend,
+                  hue: key.hue,
+                ),
+              ),
+              Text('Edge blend ${key.blend.toStringAsFixed(2)}'),
+              Slider(
+                value: key.blend.clamp(0.0, 0.5),
+                min: 0.0,
+                max: 0.5,
+                onChanged: (v) => setState(() => key = key.copyWith(blend: v)),
+                onChangeEnd: (v) => ed.enableRemoveBg(
+                  enabled: true,
+                  similarity: key.similarity,
+                  blend: v,
+                  hue: key.hue,
+                ),
+              ),
+              const Text('Applies on export.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textDim)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static void _crop(BuildContext context, EditorController ed) {
+    var mask = ed.selected?.mask ??
+        const ClipMask(shape: MaskShape.rectangle, width: 0.85, height: 0.85);
+    _sheet(
+      context,
+      StatefulBuilder(
+        builder: (context, setState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Crop / mask', style: TextStyle(fontSize: 16)),
+              Text('Width ${mask.width.toStringAsFixed(2)}'),
+              Slider(
+                value: mask.width.clamp(0.2, 1.0),
+                min: 0.2,
+                max: 1.0,
+                onChanged: (v) =>
+                    setState(() => mask = mask.copyWith(shape: MaskShape.rectangle, width: v)),
+                onChangeEnd: (v) =>
+                    ed.setMask(mask.copyWith(shape: MaskShape.rectangle, width: v)),
+              ),
+              Text('Height ${mask.height.toStringAsFixed(2)}'),
+              Slider(
+                value: mask.height.clamp(0.2, 1.0),
+                min: 0.2,
+                max: 1.0,
+                onChanged: (v) =>
+                    setState(() => mask = mask.copyWith(shape: MaskShape.rectangle, height: v)),
+                onChangeEnd: (v) =>
+                    ed.setMask(mask.copyWith(shape: MaskShape.rectangle, height: v)),
+              ),
+              TextButton(
+                onPressed: () {
+                  ed.setMask(const ClipMask());
+                  Navigator.pop(context);
+                },
+                child: const Text('Reset crop'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static void _transform(BuildContext context, EditorController ed) {
+    final c = ed.selected!;
+    var scale = c.scale;
+    var rot = c.rotation;
+    var x = c.positionX;
+    var y = c.positionY;
+    _sheet(
+      context,
+      StatefulBuilder(
+        builder: (context, setState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Transform', style: TextStyle(fontSize: 16)),
+              Text('Scale ${scale.toStringAsFixed(2)}'),
+              Slider(
+                value: scale.clamp(0.1, 4),
+                min: 0.1,
+                max: 4,
+                onChanged: (v) => setState(() => scale = v),
+                onChangeEnd: (v) => ed.updateSelected((k) => k.copyWith(scale: v)),
+              ),
+              Text('Rotation ${rot.toStringAsFixed(0)}°'),
+              Slider(
+                value: rot.clamp(-180, 180),
+                min: -180,
+                max: 180,
+                onChanged: (v) => setState(() => rot = v),
+                onChangeEnd: (v) => ed.updateSelected((k) => k.copyWith(rotation: v)),
+              ),
+              Text('Position X ${x.toStringAsFixed(2)}'),
+              Slider(
+                value: x.clamp(-1, 1),
+                min: -1,
+                max: 1,
+                onChanged: (v) => setState(() => x = v),
+                onChangeEnd: (v) => ed.updateSelected((k) => k.copyWith(positionX: v)),
+              ),
+              Text('Position Y ${y.toStringAsFixed(2)}'),
+              Slider(
+                value: y.clamp(-1, 1),
+                min: -1,
+                max: 1,
+                onChanged: (v) => setState(() => y = v),
+                onChangeEnd: (v) => ed.updateSelected((k) => k.copyWith(positionY: v)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static Future<void> _replace(BuildContext context, EditorController ed) async {
+    final files = await ImagePicker().pickMultipleMedia();
+    if (files.isEmpty || ed.selected == null) return;
+    final path = files.first.path;
+    final lower = path.toLowerCase();
+    final isImg = lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.heic');
+    ed.updateSelected((c) {
+      return TimelineClip(
+        id: c.id,
+        path: path,
+        assetId: c.assetId,
+        trackId: c.trackId,
+        sourceDurationMs: c.sourceDurationMs,
+        timelineStartMs: c.timelineStartMs,
+        hasAudio: c.hasAudio,
+        isImage: isImg,
+        inMs: c.inMs,
+        outMs: c.outMs,
+        speed: c.speed,
+        volume: c.volume,
+        opacity: c.opacity,
+        filter: c.filter,
+        effects: c.effects,
+        keyframeTracks: c.keyframeTracks,
+        chromaKey: c.chromaKey,
+        mask: c.mask,
+        colorGrade: c.colorGrade,
+        effectId: c.effectId,
+      );
+    });
+    _toast(context, 'Media replaced');
+  }
+
+  static void _flip(BuildContext context, EditorController ed) {
+    _sheet(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.flip),
+            title: const Text('Flip horizontal'),
+            onTap: () {
+              ed.flipSelected(horizontal: true);
+              Navigator.pop(context);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.flip_camera_android),
+            title: const Text('Flip vertical'),
+            onTap: () {
+              ed.flipSelected(horizontal: false);
+              Navigator.pop(context);
+            },
+          ),
+        ],
       ),
     );
   }

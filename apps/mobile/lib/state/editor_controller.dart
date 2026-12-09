@@ -13,6 +13,7 @@ import '../models/picked_media.dart';
 import '../services/media_probe.dart';
 import '../services/photo_service.dart';
 import '../services/project_store.dart';
+import '../services/thumbnail_service.dart';
 
 /// Multi-track editor state: project model, playhead, selection, undo/redo,
 /// keyframes and the preview player.
@@ -278,6 +279,159 @@ class EditorController extends ChangeNotifier {
     ];
     _commit(_project.copyWith(tracks: tracks));
   }
+
+  /// Move any clip on the timeline (video / audio / text / effect / overlay).
+  void moveClip(String id, int newStartMs) {
+    TimelineClip? clip;
+    EditorTrack? track;
+    for (final t in _project.tracks) {
+      for (final c in t.clips) {
+        if (c.id == id) {
+          clip = c;
+          track = t;
+        }
+      }
+    }
+    if (clip == null) return;
+    if (track?.locked == true) return;
+    if (clip.isEffect) {
+      setEffectRange(id, startMs: newStartMs, endMs: newStartMs + clip.timelineMs);
+      return;
+    }
+    final start = newStartMs.clamp(0, 1 << 30).toInt();
+    final tracks = [
+      for (final t in _project.tracks)
+        t.copyWith(clips: [
+          for (final c in t.clips)
+            c.id == id ? c.copyWith(timelineStartMs: start) : c,
+        ]),
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+  }
+
+  /// Resize/trim any clip by timeline start/end.
+  /// For media: adjusts source in/out. For effects/text: adjusts duration.
+  void setClipRange(String id, {required int startMs, required int endMs}) {
+    TimelineClip? clip;
+    EditorTrack? track;
+    for (final t in _project.tracks) {
+      for (final c in t.clips) {
+        if (c.id == id) {
+          clip = c;
+          track = t;
+        }
+      }
+    }
+    if (clip == null) return;
+    if (track?.locked == true) return;
+    if (clip.isEffect) {
+      setEffectRange(id, startMs: startMs, endMs: endMs);
+      return;
+    }
+
+    const minMs = 100;
+    var s = startMs;
+    var e = endMs;
+    if (e - s < minMs) e = s + minMs;
+
+    // How much the left edge moved on the timeline → source in shift.
+    final leftDelta = s - clip.timelineStartMs;
+    final rightDelta = e - clip.timelineEndMs;
+
+    var inMs = clip.inMs;
+    var outMs = clip.outMs;
+    if (clip.isImage || clip.isText || clip.path.isEmpty) {
+      // Synthetic duration clips: just change outMs/sourceDuration via outMs.
+      final newDur = (e - s).clamp(minMs, 1 << 30);
+      final tracks = [
+        for (final t in _project.tracks)
+          t.copyWith(clips: [
+            for (final c in t.clips)
+              c.id == id
+                  ? c.copyWith(
+                      timelineStartMs: s.clamp(0, 1 << 30),
+                      inMs: 0,
+                      outMs: newDur,
+                      speed: 1.0,
+                    )
+                  : c,
+          ]),
+      ];
+      _commit(_project.copyWith(tracks: tracks));
+      return;
+    }
+
+    // Media: map timeline deltas through speed into source time.
+    final srcLeft = (leftDelta * clip.speed).round();
+    final srcRight = (rightDelta * clip.speed).round();
+    inMs = (clip.inMs + srcLeft).clamp(0, clip.sourceDurationMs - minMs);
+    outMs = (clip.outMs + srcRight).clamp(inMs + minMs, clip.sourceDurationMs);
+    if (outMs - inMs < minMs) outMs = inMs + minMs;
+
+    final tracks = [
+      for (final t in _project.tracks)
+        t.copyWith(clips: [
+          for (final c in t.clips)
+            c.id == id
+                ? c.copyWith(
+                    timelineStartMs: s.clamp(0, 1 << 30),
+                    inMs: inMs,
+                    outMs: outMs,
+                  )
+                : c,
+        ]),
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+  }
+
+  /// Freeze frame at playhead: grabs a JPEG of the current frame and inserts a 2s still.
+  Future<void> freezeFrame({int durationMs = 2000}) async {
+    final clip = selected ?? current;
+    if (clip == null || clip.isEffect || clip.isText || clip.path.isEmpty) return;
+    final local = (positionMs - clip.timelineStartMs).clamp(0, clip.timelineMs);
+    final sourceMs =
+        (clip.inMs + local * clip.speed).round().clamp(clip.inMs, clip.outMs > clip.inMs ? clip.outMs - 1 : clip.inMs);
+    final framePath =
+        await ThumbnailService.frameAt(clip.path, timeMs: sourceMs, height: 720);
+    if (framePath == null) return;
+    final id = 'c${_idCounter++}';
+    final stillClip = TimelineClip(
+      id: id,
+      path: framePath,
+      trackId: clip.trackId ?? videoTrack.id,
+      timelineStartMs: positionMs,
+      sourceDurationMs: durationMs,
+      inMs: 0,
+      outMs: durationMs,
+      hasAudio: false,
+      isImage: true,
+    );
+    final tid = stillClip.trackId!;
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == tid ? t.copyWith(clips: [...t.clips, stillClip]) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: id);
+  }
+
+  /// Color-based background removal (chromakey). Real AI matting needs a model;
+  /// this enables export-time chromakey with presets.
+  void enableRemoveBg({
+    bool enabled = true,
+    double hue = 120,
+    double similarity = 0.12,
+    double blend = 0.08,
+  }) {
+    updateSelected((c) => c.copyWith(
+          chromaKey: ChromaKey(
+            enabled: enabled,
+            hue: hue,
+            similarity: similarity,
+            blend: blend,
+          ),
+        ));
+  }
+
 
   // -------------------------------------------------------------- keyframes
 
@@ -617,17 +771,71 @@ class EditorController extends ChangeNotifier {
     return true;
   }
 
-  void deleteSelected() {
+  void deleteSelected({bool ripple = false}) {
     final id = selectedId;
     if (id == null) return;
+    TimelineClip? removed;
+    for (final tr in _project.tracks) {
+      for (final c in tr.clips) {
+        if (c.id == id) removed = c;
+      }
+    }
     final tracks = [
       for (final t in _project.tracks)
         t.copyWith(clips: t.clips.where((c) => c.id != id).toList()),
     ];
-    _commit(_project.copyWith(tracks: tracks));
+    var next = _project.copyWith(tracks: tracks);
+    if (ripple && removed != null && !removed.isEffect) {
+      final gapStart = removed.timelineStartMs;
+      final gap = removed.timelineMs;
+      final tid = removed.trackId;
+      next = next.copyWith(tracks: [
+        for (final t in next.tracks)
+          (tid == null || t.id == tid)
+              ? t.copyWith(clips: [
+                  for (final c in t.clips)
+                    c.timelineStartMs >= gapStart + gap
+                        ? c.copyWith(timelineStartMs: c.timelineStartMs - gap)
+                        : c,
+                ])
+              : t,
+      ]);
+    }
+    _commit(next);
     selectedId = null;
     unawaited(_afterStructureChange());
   }
+
+  void toggleTrackMuted(String trackId) {
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == trackId ? t.copyWith(muted: !t.muted) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+  }
+
+  void toggleTrackHidden(String trackId) {
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == trackId ? t.copyWith(hidden: !t.hidden) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+  }
+
+  void toggleTrackLocked(String trackId) {
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == trackId ? t.copyWith(locked: !t.locked) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+  }
+
+  void flipSelected({bool horizontal = true}) {
+    updateSelected((c) => horizontal
+        ? c.copyWith(flipH: !c.flipH)
+        : c.copyWith(flipV: !c.flipV));
+  }
+
 
   void duplicateSelected() {
     final clip = selected;

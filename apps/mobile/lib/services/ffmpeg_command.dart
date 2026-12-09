@@ -187,6 +187,11 @@ class FfmpegCommand {
     final end = c.isImage ? (c.timelineMs / 1000.0) : (c.outMs / 1000.0);
     final g = c.colorGrade;
     final ck = c.chromaKey;
+    final chromaHex = ck.hue >= 180 && ck.hue < 260
+        ? '0x0000FF'
+        : (ck.hue < 30 ? '0x000000' : '0x00FF00');
+    final chromaFilter =
+        'chromakey=$chromaHex:${ck.similarity.toStringAsFixed(3)}:${ck.blend.toStringAsFixed(3)}';
     final mask = c.mask;
     final tin = (c.transitionIn.durationMs > 0 ? c.transitionIn.durationMs : 500) / 1000.0;
     final tout = (c.transitionOut.durationMs > 0 ? c.transitionOut.durationMs : 500) / 1000.0;
@@ -195,6 +200,8 @@ class FfmpegCommand {
       'trim=start=${start.toStringAsFixed(3)}:end=${end.toStringAsFixed(3)}',
       'setpts=PTS-STARTPTS',
       if (!c.isImage && c.reversed) 'reverse',
+      if (c.flipH) 'hflip',
+      if (c.flipV) 'vflip',
       if (!c.isImage && c.speed != 1.0)
         'setpts=(PTS-STARTPTS)/${c.speed.toStringAsFixed(4)}',
       if (c.brightness != 0 || c.contrast != 1 || c.saturation != 1 || g.exposure != 0)
@@ -206,8 +213,7 @@ class FfmpegCommand {
         'colorbalance=rs=${(g.temperature * 0.15).toStringAsFixed(3)}'
             ':gs=${(-g.tint * 0.1).toStringAsFixed(3)}'
             ':bs=${(-g.temperature * 0.15).toStringAsFixed(3)}',
-      if (ck.enabled)
-        'chromakey=0x00FF00:${ck.similarity.toStringAsFixed(3)}:${ck.blend.toStringAsFixed(3)}',
+      if (ck.enabled) chromaFilter,
       if (c.effects.contains(ClipEffect.shake))
         'crop=iw*0.94:ih*0.94'
             ':(iw-ow)/2+(iw-ow)/2*sin(t*40)'

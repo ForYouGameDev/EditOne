@@ -10,6 +10,7 @@ import '../effects/effect_registry.dart';
 import '../models/export_settings.dart';
 import '../models/keyframe.dart';
 import '../models/picked_media.dart';
+import '../models/project.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
 import 'export_sheet.dart';
@@ -19,21 +20,27 @@ import 'timeline_view.dart';
 import 'tool_bar.dart';
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.initialMedia});
+  const EditorScreen({
+    super.key,
+    this.initialMedia = const [],
+    this.existingProject,
+  });
 
   final List<PickedMedia> initialMedia;
+  final Project? existingProject;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  final EditorController _ed = EditorController();
+  late final EditorController _ed;
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialMedia.isNotEmpty) {
+    _ed = EditorController(project: widget.existingProject);
+    if (widget.existingProject == null && widget.initialMedia.isNotEmpty) {
       _ed.addMedia(widget.initialMedia).then((added) {
         if (added == 0 && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

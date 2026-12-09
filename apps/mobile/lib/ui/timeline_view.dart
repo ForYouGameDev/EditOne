@@ -197,20 +197,42 @@ class _TimelineViewState extends State<TimelineView> {
         children: [
           // Track label strip
           Positioned(
-            left: -52,
+            left: -56,
             top: 0,
             bottom: 0,
             child: SizedBox(
-              width: 48,
+              width: 52,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: Text(
-                  track.name,
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: isFx ? AppColors.effectTrack : AppColors.textDim,
+                child: GestureDetector(
+                  onTap: () => ed.toggleTrackMuted(track.id),
+                  onLongPress: () => ed.toggleTrackLocked(track.id),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        track.name,
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: track.muted
+                              ? Colors.redAccent
+                              : (isFx ? AppColors.effectTrack : AppColors.textDim),
+                          decoration:
+                              track.muted ? TextDecoration.lineThrough : null,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (track.muted || track.locked)
+                        Text(
+                          [
+                            if (track.muted) 'M',
+                            if (track.locked) 'L',
+                          ].join(''),
+                          style: const TextStyle(fontSize: 8, color: AppColors.textDim),
+                        ),
+                    ],
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
@@ -233,6 +255,29 @@ class _TimelineViewState extends State<TimelineView> {
 
   int _pxToMs(double px) => (px / _pxPerSecond * 1000).round();
 
+  /// Snap to playhead / other clip edges within 120ms.
+  int _snapMs(int ms) {
+    const tol = 120;
+    final pts = <int>{0, ed.positionMs, ed.totalMs};
+    for (final tr in ed.tracks) {
+      for (final c in tr.clips) {
+        if (c.id == _dragId) continue;
+        pts.add(c.timelineStartMs);
+        pts.add(c.timelineEndMs);
+      }
+    }
+    var best = ms;
+    var bestD = tol + 1;
+    for (final p in pts) {
+      final d = (ms - p).abs();
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return bestD <= tol ? best : ms;
+  }
+
   void _beginDrag(TimelineClip c) {
     _dragId = c.id;
     _dragStart = c.timelineStartMs;
@@ -246,7 +291,7 @@ class _TimelineViewState extends State<TimelineView> {
     final s = _dragStart;
     final e = _dragEnd;
     setState(() => _dragId = null);
-    ed.setEffectRange(id, startMs: s, endMs: e);
+    ed.setClipRange(id, startMs: s, endMs: e);
   }
 
   /// Effect block on the Effects layer: drag the body to move, drag either
@@ -279,6 +324,8 @@ class _TimelineViewState extends State<TimelineView> {
                   final len = _dragEnd - _dragStart;
                   var s = _dragStart + _pxToMs(d.delta.dx);
                   s = s.clamp(0, (mainEnd - len).clamp(0, 1 << 30)).toInt();
+                  s = _snapMs(s);
+                  if (s + len > mainEnd) s = (mainEnd - len).clamp(0, mainEnd);
                   setState(() {
                     _dragStart = s;
                     _dragEnd = s + len;
@@ -358,81 +405,159 @@ class _TimelineViewState extends State<TimelineView> {
 
   Widget _clipBlock(TimelineClip c, EditorTrack track, double height) {
     final selected = c.id == ed.selectedId;
-    final left = _msToPx(c.timelineStartMs);
-    final width = _msToPx(c.timelineMs).clamp(16.0, 100000.0).toDouble();
+    final dragging = c.id == _dragId;
+    final start = dragging ? _dragStart : c.timelineStartMs;
+    final end = dragging ? _dragEnd : c.timelineEndMs;
+    final width = _msToPx(end - start).clamp(20.0, 100000.0).toDouble();
     final color = _trackColor(track.type);
+    const minMs = 100;
+    const handle = 14.0;
+    final bgOn = c.chromaKey.enabled;
 
     return Positioned(
-      left: left,
+      left: _msToPx(start),
       top: 0,
-      child: GestureDetector(
-        onTap: () => ed.select(selected ? null : c.id, trackId: track.id),
-        child: Container(
-          width: width,
-          height: height,
-          margin: const EdgeInsets.only(right: 1),
-          clipBehavior: Clip.hardEdge,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(
-              color: selected ? Colors.white : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (!c.isEffect)
-                FutureBuilder<String?>(
-                  future: _thumb(c),
-                  builder: (context, snap) {
-                    final path = snap.data;
-                    if (path == null) return const SizedBox.shrink();
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        image: DecorationImage(
-                          image: FileImage(File(path)),
-                          repeat: ImageRepeat.repeatX,
-                          fit: BoxFit.fitHeight,
-                          alignment: Alignment.centerLeft,
-                        ),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => ed.select(selected ? null : c.id, trackId: track.id),
+                onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                onHorizontalDragUpdate: (d) {
+                  final len = _dragEnd - _dragStart;
+                  var s = _dragStart + _pxToMs(d.delta.dx);
+                  s = _snapMs(s.clamp(0, 1 << 30).toInt());
+                  setState(() {
+                    _dragStart = s;
+                    _dragEnd = s + len;
+                  });
+                },
+                onHorizontalDragEnd: (_) => _endDrag(),
+                onHorizontalDragCancel: _endDrag,
+                child: Container(
+                  margin: const EdgeInsets.only(right: 1),
+                  clipBehavior: Clip.hardEdge,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: selected || dragging ? Colors.white : Colors.transparent,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      FutureBuilder<String?>(
+                        future: _thumb(c),
+                        builder: (context, snap) {
+                          final path = snap.data;
+                          if (path == null) return const SizedBox.shrink();
+                          return DecoratedBox(
+                            decoration: BoxDecoration(
+                              image: DecorationImage(
+                                image: FileImage(File(path)),
+                                repeat: ImageRepeat.repeatX,
+                                fit: BoxFit.fitHeight,
+                                alignment: Alignment.centerLeft,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-              Positioned(
-                left: 3,
-                top: 1,
-                right: 3,
-                child: Text(
-                  c.isEffect
-                      ? c.effects.map((e) => e.label).join(' · ')
-                      : '${(c.timelineMs / 1000).toStringAsFixed(1)}s'
+                      Positioned(
+                        left: handle,
+                        top: 1,
+                        right: handle,
+                        child: Text(
+                          '${((end - start) / 1000).toStringAsFixed(1)}s'
                           '${c.speed != 1 ? ' ${c.speed.toStringAsFixed(1)}x' : ''}'
                           '${c.reversed ? ' ⟲' : ''}'
+                          '${bgOn ? ' BG' : ''}'
                           '${c.keyframeTracks.isNotEmpty ? ' ◆' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: c.isEffect ? 10 : 9,
-                    shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 9,
+                            shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                          ),
+                        ),
+                      ),
+                      for (final kt in c.keyframeTracks)
+                        for (final k in kt.keyframes)
+                          Positioned(
+                            left: (_msToPx(k.timeMs) - 3).clamp(0.0, width - 6),
+                            bottom: 2,
+                            child: const Icon(Icons.diamond, size: 8, color: AppColors.accent),
+                          ),
+                    ],
                   ),
                 ),
               ),
-              // Keyframe diamonds
-              if (!c.isEffect)
-                for (final kt in c.keyframeTracks)
-                  for (final k in kt.keyframes)
-                    Positioned(
-                      left: (_msToPx(k.timeMs) - 3).clamp(0.0, width - 6),
-                      bottom: 2,
-                      child: const Icon(Icons.diamond, size: 8, color: AppColors.accent),
+            ),
+            // Left / right trim handles (all layers including video & effects siblings)
+            if (selected || dragging) ...[
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: handle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                  onHorizontalDragUpdate: (d) => setState(() {
+                    final s = (_dragStart + _pxToMs(d.delta.dx))
+                        .clamp(0, _dragEnd - minMs)
+                        .toInt();
+                    _dragStart = s;
+                  }),
+                  onHorizontalDragEnd: (_) => _endDrag(),
+                  onHorizontalDragCancel: _endDrag,
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.25),
+                      borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
                     ),
+                    child: const Icon(Icons.chevron_left, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: handle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => setState(() => _beginDrag(c)),
+                  onHorizontalDragUpdate: (d) => setState(() {
+                    final e = (_dragEnd + _pxToMs(d.delta.dx))
+                        .clamp(_dragStart + minMs, 1 << 30)
+                        .toInt();
+                    _dragEnd = e;
+                  }),
+                  onHorizontalDragEnd: (_) => _endDrag(),
+                  onHorizontalDragCancel: _endDrag,
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.25),
+                      borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
+                    ),
+                    child: const Icon(Icons.chevron_right, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
+
