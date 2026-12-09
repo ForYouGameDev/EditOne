@@ -736,6 +736,7 @@ class ToolActions {
         effectId: c.effectId,
       );
     });
+    if (!context.mounted) return;
     _toast(context, 'Media replaced');
   }
 

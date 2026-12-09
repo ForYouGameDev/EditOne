@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/picked_media.dart';
 import '../models/project.dart';
 import '../services/project_store.dart';
-import '../state/editor_controller.dart';
 import 'app_theme.dart';
 import 'editor_screen.dart';
 import 'media_picker_screen.dart';
@@ -30,12 +29,16 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _loading = true);
     try {
       final list = await _store.listRecent(limit: 12);
-      if (mounted) setState(() {
-        _recent = list;
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _recent = list;
+          _loading = false;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
