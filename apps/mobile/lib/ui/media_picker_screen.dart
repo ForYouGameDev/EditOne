@@ -141,6 +141,7 @@ class _MediaPickerScreenState extends State<MediaPickerScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
+            // ignore: prefer_const_constructors — onPressed tear-off is not a const value
             FilledButton(
               onPressed: PhotoManager.openSetting,
               child: const Text('Open settings'),

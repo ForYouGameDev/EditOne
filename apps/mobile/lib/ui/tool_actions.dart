@@ -23,7 +23,7 @@ class ToolActions {
       return;
     }
     // Everything except aspect ratio works on the selected clip.
-    final noClipNeeded = const {'aspect', 'split', 'text', 'audio', 'clip_effects', 'video_effects'};
+    const noClipNeeded = {'aspect', 'split', 'text', 'audio', 'clip_effects', 'video_effects'};
     final needsClip = !noClipNeeded.contains(tool.id);
     if (needsClip && ed.selected == null) {
       _toast(context, 'Select a clip on the timeline first');

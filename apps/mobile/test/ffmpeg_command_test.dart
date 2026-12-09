@@ -171,12 +171,12 @@ void main() {
     });
 
     test('legacy ClipEffect effect clips still map to a registry effect', () {
-      final legacy = VideoClip(
+      const legacy = VideoClip(
         id: 'x',
         path: '',
         sourceDurationMs: 1000,
         isEffect: true,
-        effects: const [ClipEffect.shake],
+        effects: [ClipEffect.shake],
       );
       expect(legacy.registryEffectId, 'shake');
       expect(EffectRegistry.byId(legacy.registryEffectId!), isNotNull);
@@ -184,7 +184,7 @@ void main() {
   });
 
   test('effectId survives a JSON round trip', () {
-    final c = VideoClip(id: 'e', path: '', sourceDurationMs: 500, isEffect: true, effectId: 'glitch');
+    const c = VideoClip(id: 'e', path: '', sourceDurationMs: 500, isEffect: true, effectId: 'glitch');
     expect(VideoClip.fromJson(c.toJson()).effectId, 'glitch');
   });
 }
