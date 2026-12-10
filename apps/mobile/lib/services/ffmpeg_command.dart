@@ -264,12 +264,19 @@ class FfmpegCommand {
       return 'anullsrc=r=44100:cl=stereo,'
           'atrim=duration=${_s(c.timelineMs)},asetpts=PTS-STARTPTS[a$i]';
     }
+    final durS = c.timelineMs / 1000.0;
+    final fi = (c.audioFadeInMs / 1000.0).clamp(0.0, durS);
+    final fo = (c.audioFadeOutMs / 1000.0).clamp(0.0, durS);
     final f = <String>[
       'atrim=start=${_s(c.inMs)}:end=${_s(c.outMs)}',
       'asetpts=PTS-STARTPTS',
       if (c.reversed) 'areverse',
       if (c.speed != 1.0) atempoChain(c.speed),
+      if (c.denoise) 'highpass=f=200,lowpass=f=3000',
       'volume=${c.volume.toStringAsFixed(3)}',
+      if (fi > 0) 'afade=t=in:st=0:d=${fi.toStringAsFixed(3)}',
+      if (fo > 0)
+        'afade=t=out:st=${(durS - fo).clamp(0.0, durS).toStringAsFixed(3)}:d=${fo.toStringAsFixed(3)}',
       'aresample=44100',
       'aformat=sample_fmts=fltp:channel_layouts=stereo',
     ];

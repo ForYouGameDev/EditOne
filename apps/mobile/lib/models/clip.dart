@@ -51,6 +51,9 @@ class TimelineClip {
     this.scale = 1.0,
     this.flipH = false,
     this.flipV = false,
+    this.audioFadeInMs = 0,
+    this.audioFadeOutMs = 0,
+    this.denoise = false,
     this.positionX = 0.0,
     this.positionY = 0.0,
     this.rotation = 0.0,
@@ -91,6 +94,9 @@ class TimelineClip {
   final double scale;
   final bool flipH;
   final bool flipV;
+  final int audioFadeInMs;
+  final int audioFadeOutMs;
+  final bool denoise;
   final double positionX;
   final double positionY;
   final double rotation;
@@ -168,6 +174,9 @@ class TimelineClip {
     double? scale,
     bool? flipH,
     bool? flipV,
+    int? audioFadeInMs,
+    int? audioFadeOutMs,
+    bool? denoise,
     double? positionX,
     double? positionY,
     double? rotation,
@@ -207,6 +216,9 @@ class TimelineClip {
       scale: scale ?? this.scale,
       flipH: flipH ?? this.flipH,
       flipV: flipV ?? this.flipV,
+      audioFadeInMs: audioFadeInMs ?? this.audioFadeInMs,
+      audioFadeOutMs: audioFadeOutMs ?? this.audioFadeOutMs,
+      denoise: denoise ?? this.denoise,
       positionX: positionX ?? this.positionX,
       positionY: positionY ?? this.positionY,
       rotation: rotation ?? this.rotation,
@@ -247,6 +259,9 @@ class TimelineClip {
         'scale': scale,
         'flipH': flipH,
         'flipV': flipV,
+        'audioFadeInMs': audioFadeInMs,
+        'audioFadeOutMs': audioFadeOutMs,
+        'denoise': denoise,
         'positionX': positionX,
         'positionY': positionY,
         'rotation': rotation,
@@ -286,6 +301,9 @@ class TimelineClip {
         scale: (j['scale'] as num?)?.toDouble() ?? 1.0,
         flipH: j['flipH'] as bool? ?? false,
         flipV: j['flipV'] as bool? ?? false,
+        audioFadeInMs: j['audioFadeInMs'] as int? ?? 0,
+        audioFadeOutMs: j['audioFadeOutMs'] as int? ?? 0,
+        denoise: j['denoise'] as bool? ?? false,
         positionX: (j['positionX'] as num?)?.toDouble() ?? 0.0,
         positionY: (j['positionY'] as num?)?.toDouble() ?? 0.0,
         rotation: (j['rotation'] as num?)?.toDouble() ?? 0.0,

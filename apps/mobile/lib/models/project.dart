@@ -148,6 +148,21 @@ class EditorTrack {
       );
 }
 
+
+@immutable
+class TimelineMarker {
+  const TimelineMarker({required this.id, required this.timeMs, this.label = ''});
+  final String id;
+  final int timeMs;
+  final String label;
+  Map<String, dynamic> toJson() => {'id': id, 'timeMs': timeMs, 'label': label};
+  static TimelineMarker fromJson(Map<String, dynamic> j) => TimelineMarker(
+        id: j['id'] as String,
+        timeMs: j['timeMs'] as int? ?? 0,
+        label: j['label'] as String? ?? '',
+      );
+}
+
 /// Versioned project document. Schema version is bumped when the shape changes.
 @immutable
 class Project {
@@ -163,6 +178,7 @@ class Project {
     this.exportSettings = const ExportSettings(),
     this.assets = const [],
     this.tracks = const [],
+    this.markers = const [],
   });
 
   static const int currentSchema = 2;
@@ -178,6 +194,7 @@ class Project {
   final ExportSettings exportSettings;
   final List<MediaAsset> assets;
   final List<EditorTrack> tracks;
+  final List<TimelineMarker> markers;
 
   /// All visual clips across video/image tracks, ordered by timeline start.
   List<TimelineClip> get mainClips {
@@ -221,6 +238,7 @@ class Project {
     ExportSettings? exportSettings,
     List<MediaAsset>? assets,
     List<EditorTrack>? tracks,
+    List<TimelineMarker>? markers,
   }) {
     return Project(
       id: id,
@@ -234,6 +252,7 @@ class Project {
       exportSettings: exportSettings ?? this.exportSettings,
       assets: assets ?? this.assets,
       tracks: tracks ?? this.tracks,
+      markers: markers ?? this.markers,
     );
   }
 
@@ -256,6 +275,7 @@ class Project {
         },
         'assets': assets.map((a) => a.toJson()).toList(),
         'tracks': tracks.map((t) => t.toJson()).toList(),
+        'markers': markers.map((m) => m.toJson()).toList(),
       };
 
   static Project fromJson(Map<String, dynamic> j) {
@@ -293,6 +313,10 @@ class Project {
       tracks: [
         for (final t in (j['tracks'] as List? ?? const []))
           EditorTrack.fromJson(Map<String, dynamic>.from(t as Map)),
+      ],
+      markers: [
+        for (final m in (j['markers'] as List? ?? const []))
+          TimelineMarker.fromJson(Map<String, dynamic>.from(m as Map)),
       ],
     );
   }

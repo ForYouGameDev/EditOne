@@ -89,6 +89,28 @@ class _TimelineViewState extends State<TimelineView> {
         TrackType.text => const Color(0xFF4A4A6A),
       };
 
+
+  Widget _markerFlags(double totalPx) {
+    return SizedBox(
+      height: 14,
+      width: totalPx,
+      child: Stack(
+        children: [
+          for (final m in ed.markers)
+            Positioned(
+              left: _msToPx(m.timeMs) - 5,
+              top: 0,
+              child: GestureDetector(
+                onTap: () => ed.seek(m.timeMs),
+                onLongPress: () => ed.removeMarker(m.id),
+                child: const Icon(Icons.flag, size: 12, color: AppColors.accent),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   double _trackHeight(TrackType type) => switch (type) {
         TrackType.video || TrackType.image => _clipHeight,
         TrackType.effect => _effectHeight,
@@ -116,7 +138,13 @@ class _TimelineViewState extends State<TimelineView> {
                       padding: EdgeInsets.symmetric(horizontal: half),
                       child: SizedBox(
                         width: totalPx,
-                        child: _buildTracks(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _markerFlags(totalPx),
+                            _buildTracks(),
+                          ],
+                        ),
                       ),
                     ),
                   ),

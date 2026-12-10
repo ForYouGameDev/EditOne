@@ -23,7 +23,7 @@ class ToolActions {
       return;
     }
     // Everything except aspect ratio works on the selected clip.
-    const noClipNeeded = {'aspect', 'split', 'text', 'audio', 'clip_effects', 'video_effects'};
+    const noClipNeeded = {'aspect', 'split', 'text', 'audio', 'clip_effects', 'video_effects', 'beats', 'captions', 'stickers', 'text_style'};
     final needsClip = !noClipNeeded.contains(tool.id);
     if (needsClip && ed.selected == null) {
       _toast(context, 'Select a clip on the timeline first');
@@ -105,6 +105,24 @@ class ToolActions {
         _toast(context, 'Use Overlay track — add media then drag on timeline');
       case 'text':
         ed.addTextClip();
+        _textStyle(context, ed);
+      case 'text_style':
+        _textStyle(context, ed);
+      case 'beats':
+        ed.addMarkerAtPlayhead(label: 'Beat');
+        _toast(context, 'Marker at playhead');
+      case 'zoom_cut':
+        ed.applyZoomCut();
+        _toast(context, 'Zoom cut keyframes added');
+      case 'captions':
+        _captions(context, ed);
+      case 'stickers':
+        _stickers(context, ed);
+      case 'audio_fade':
+        _audioFade(context, ed);
+      case 'reduce_noise':
+        ed.toggleDenoise();
+        _toast(context, 'Denoise toggled on clip');
         _toast(context, 'Text clip added on Text track — edit in Keyframes/Adjust');
       case 'audio':
         _pickAudio(context, ed);
@@ -763,6 +781,153 @@ class ToolActions {
             },
           ),
         ],
+      ),
+    );
+  }
+
+
+  static void _textStyle(BuildContext context, EditorController ed) {
+    final controller = TextEditingController(
+      text: ed.selected?.titleData?.text ?? 'Title',
+    );
+    _sheet(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Text / templates', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            decoration: const InputDecoration(
+              labelText: 'Text',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (v) {
+              if (ed.selected?.isText == true) {
+                ed.setTitleData((ed.selected!.titleData ?? const TitleData()).copyWith(text: v));
+              } else {
+                ed.addTextClip(text: v);
+              }
+            },
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in [
+                ('Hook', 'hook'),
+                ('Neon', 'neon'),
+                ('Subtitle', 'subtitle'),
+                ('Lower third', 'lower_third'),
+              ])
+                ActionChip(
+                  label: Text(e.$1),
+                  onPressed: () {
+                    ed.applyTextTemplate(e.$2);
+                    if (controller.text.isNotEmpty && ed.selected?.isText == true) {
+                      ed.setTitleData(
+                        (ed.selected!.titleData ?? const TitleData()).copyWith(text: controller.text),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () {
+              final v = controller.text.trim().isEmpty ? 'Title' : controller.text.trim();
+              if (ed.selected?.isText == true) {
+                ed.setTitleData((ed.selected!.titleData ?? const TitleData()).copyWith(text: v));
+              } else {
+                ed.addTextClip(text: v);
+              }
+              Navigator.pop(context);
+            },
+            child: const Text('Apply text'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static void _captions(BuildContext context, EditorController ed) {
+    final controller = TextEditingController();
+    _sheet(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Captions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          const Text(
+            'Paste lines or sentences. Each becomes a text clip (manual captions — AI speech-to-text later).',
+            style: TextStyle(fontSize: 12, color: AppColors.textDim),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: controller,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              hintText: 'Line one.\nLine two.\nLine three.',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () {
+              ed.addCaptionsFromText(controller.text);
+              Navigator.pop(context);
+              _toast(context, 'Caption clips added');
+            },
+            child: const Text('Add caption clips'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Future<void> _stickers(BuildContext context, EditorController ed) async {
+    final files = await ImagePicker().pickMultipleMedia();
+    if (files.isEmpty) return;
+    await ed.addStickerFromPath(files.first.path);
+    if (!context.mounted) return;
+    _toast(context, 'Sticker added on Overlay track');
+  }
+
+  static void _audioFade(BuildContext context, EditorController ed) {
+    var fi = (ed.selected?.audioFadeInMs ?? 0).toDouble();
+    var fo = (ed.selected?.audioFadeOutMs ?? 0).toDouble();
+    _sheet(
+      context,
+      StatefulBuilder(
+        builder: (context, setState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Audio fade', style: TextStyle(fontSize: 16)),
+              Text('Fade in ${(fi / 1000).toStringAsFixed(2)}s'),
+              Slider(
+                value: fi.clamp(0, 3000),
+                min: 0,
+                max: 3000,
+                onChanged: (v) => setState(() => fi = v),
+                onChangeEnd: (v) => ed.setAudioFades(fadeInMs: v.round()),
+              ),
+              Text('Fade out ${(fo / 1000).toStringAsFixed(2)}s'),
+              Slider(
+                value: fo.clamp(0, 3000),
+                min: 0,
+                max: 3000,
+                onChanged: (v) => setState(() => fo = v),
+                onChangeEnd: (v) => ed.setAudioFades(fadeOutMs: v.round()),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -435,6 +435,162 @@ class EditorController extends ChangeNotifier {
 
   // -------------------------------------------------------------- keyframes
 
+
+  // ------------------------------------------------------ CapCut-style tools
+
+  List<TimelineMarker> get markers => _project.markers;
+
+  void addMarkerAtPlayhead({String label = ''}) {
+    final id = 'm${_idCounter++}';
+    final m = TimelineMarker(id: id, timeMs: positionMs, label: label);
+    _commit(_project.copyWith(markers: [..._project.markers, m]));
+  }
+
+  void removeMarker(String id) {
+    _commit(_project.copyWith(
+      markers: _project.markers.where((m) => m.id != id).toList(),
+    ));
+  }
+
+  /// CapCut-style zoom cut: scale 1 → 1.25 over 400ms at playhead on selected clip.
+  void applyZoomCut() {
+    final clip = selected;
+    if (clip == null) return;
+    final local = (positionMs - clip.timelineStartMs).clamp(0, clip.timelineMs);
+    final t0 = local;
+    final t1 = (local + 400).clamp(0, clip.timelineMs);
+    var track = clip.trackFor(KeyProp.scale) ??
+        KeyframeTrack(property: KeyProp.scale, keyframes: const []);
+    var kfs = [...track.keyframes];
+    void upsert(int time, double value) {
+      final i = kfs.indexWhere((k) => (k.timeMs - time).abs() < 30);
+      final kf = Keyframe(id: 'k${_idCounter++}', timeMs: time, value: value);
+      if (i >= 0) {
+        kfs[i] = kf;
+      } else {
+        kfs.add(kf);
+      }
+    }
+    upsert(t0, clip.scale);
+    upsert(t1, (clip.scale * 1.25).clamp(0.1, 4.0));
+    kfs.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    track = track.copyWith(keyframes: kfs);
+    final tracks = [
+      for (final kt in clip.keyframeTracks)
+        if (kt.property != KeyProp.scale) kt,
+      track,
+    ];
+    updateSelected((c) => c.copyWith(keyframeTracks: tracks));
+  }
+
+  /// Paste multi-line captions as sequential text clips (manual auto-captions).
+  void addCaptionsFromText(String body, {int eachMs = 2500}) {
+    final lines = [
+      for (final l in body.split(RegExp(r'[\n.]+')))
+        if (l.trim().isNotEmpty) l.trim(),
+    ];
+    if (lines.isEmpty) return;
+    var start = positionMs;
+    final textClips = [...textTrack.clips];
+    for (final line in lines) {
+      final id = 'txt${_idCounter++}';
+      textClips.add(TimelineClip(
+        id: id,
+        path: '',
+        trackId: textTrack.id,
+        timelineStartMs: start,
+        sourceDurationMs: eachMs,
+        outMs: eachMs,
+        isText: true,
+        hasAudio: false,
+        titleData: TitleData(text: line, fontSize: 42),
+      ));
+      start += eachMs;
+    }
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == textTrack.id ? t.copyWith(clips: textClips) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks));
+    selectedTrackId = textTrack.id;
+  }
+
+  void applyTextTemplate(String templateId) {
+    final data = switch (templateId) {
+      'neon' => const TitleData(
+          text: 'NEON',
+          fontSize: 56,
+          colorArgb: 0xFF00E5FF,
+          strokeArgb: 0xFF000000,
+          strokeWidth: 2,
+          bold: true,
+        ),
+      'subtitle' => const TitleData(
+          text: 'Subtitle',
+          fontSize: 36,
+          colorArgb: 0xFFFFFFFF,
+          strokeArgb: 0xFF000000,
+          strokeWidth: 3,
+          bold: false,
+        ),
+      'lower_third' => const TitleData(
+          text: 'Name · Title',
+          fontSize: 40,
+          colorArgb: 0xFFFFFFFF,
+          backgroundArgb: 0xAA000000,
+          bold: true,
+        ),
+      'hook' => const TitleData(
+          text: 'WAIT FOR IT',
+          fontSize: 64,
+          colorArgb: 0xFFFFFF00,
+          strokeArgb: 0xFF000000,
+          strokeWidth: 4,
+          bold: true,
+        ),
+      _ => const TitleData(text: 'Title'),
+    };
+    if (selected?.isText == true) {
+      setTitleData(data.copyWith(text: selected!.titleData?.text ?? data.text));
+    } else {
+      addTextClip(text: data.text);
+      // Apply style to newly selected
+      setTitleData(data);
+    }
+  }
+
+  Future<void> addStickerFromPath(String path, {int durationMs = 3000}) async {
+    final id = 'c${_idCounter++}';
+    final clip = TimelineClip(
+      id: id,
+      path: path,
+      trackId: overlayTrack.id,
+      timelineStartMs: positionMs,
+      sourceDurationMs: durationMs,
+      outMs: durationMs,
+      isImage: true,
+      hasAudio: false,
+    );
+    final tracks = [
+      for (final t in _project.tracks)
+        t.id == overlayTrack.id ? t.copyWith(clips: [...t.clips, clip]) : t,
+    ];
+    _commit(_project.copyWith(tracks: tracks), select: id);
+    selectedTrackId = overlayTrack.id;
+  }
+
+  void setAudioFades({int? fadeInMs, int? fadeOutMs}) {
+    updateSelected((c) => c.copyWith(
+          audioFadeInMs: fadeInMs ?? c.audioFadeInMs,
+          audioFadeOutMs: fadeOutMs ?? c.audioFadeOutMs,
+        ));
+  }
+
+  void toggleDenoise() {
+    updateSelected((c) => c.copyWith(denoise: !c.denoise));
+  }
+
+
   void setActiveKeyProp(KeyProp? prop) {
     activeKeyProp = prop;
     notifyListeners();
