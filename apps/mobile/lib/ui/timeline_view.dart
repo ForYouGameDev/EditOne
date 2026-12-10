@@ -515,12 +515,33 @@ class _TimelineViewState extends State<TimelineView> {
                           ),
                         ),
                       ),
+                      // CapCut-style keyframe diamonds on the layer
                       for (final kt in c.keyframeTracks)
                         for (final k in kt.keyframes)
                           Positioned(
-                            left: (_msToPx(k.timeMs) - 3).clamp(0.0, width - 6),
-                            bottom: 2,
-                            child: const Icon(Icons.diamond, size: 8, color: AppColors.accent),
+                            left: (_msToPx(k.timeMs) - 6).clamp(0.0, width - 12),
+                            bottom: 1,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                ed.select(c.id, trackId: track.id);
+                                ed.seek(c.timelineStartMs + k.timeMs);
+                              },
+                              child: Container(
+                                width: 12,
+                                height: 12,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.accent,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                  boxShadow: const [
+                                    BoxShadow(color: Colors.black54, blurRadius: 3),
+                                  ],
+                                ),
+                                child: const Icon(Icons.diamond, size: 8, color: Colors.black),
+                              ),
+                            ),
                           ),
                     ],
                   ),

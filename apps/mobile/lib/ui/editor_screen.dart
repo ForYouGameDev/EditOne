@@ -388,12 +388,50 @@ class _SideButtons extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             InkWell(
+              onTap: sel == null
+                  ? null
+                  : () {
+                      final prop = editor.activeKeyProp ?? KeyProp.opacity;
+                      editor.addKeyframeAtPlayhead(prop);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Keyframe added on layer · ${prop.label}',
+                          ),
+                          duration: const Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+              onLongPress: sel == null ? null : () => KeyframeEditor.open(context, editor),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.diamond,
+                    size: 20,
+                    color: sel == null ? AppColors.textDim : AppColors.accent,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Add KF',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 9,
+                      height: 1.1,
+                      color: sel == null ? AppColors.textDim : AppColors.text,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            InkWell(
               onTap: sel == null ? null : () => KeyframeEditor.open(context, editor),
               child: const Column(
                 children: [
                   Icon(Icons.show_chart, size: 20),
                   SizedBox(height: 2),
-                  Text('Keys', textAlign: TextAlign.center, style: TextStyle(fontSize: 9, height: 1.1)),
+                  Text('Edit KF', textAlign: TextAlign.center, style: TextStyle(fontSize: 9, height: 1.1)),
                 ],
               ),
             ),

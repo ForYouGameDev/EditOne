@@ -18,6 +18,37 @@ CapCut-style video editor for Android and iOS. Editing runs on-device with FFmpe
 Tools that are in the toolbar (copied from the PDF) but not built yet show "coming soon".
 That includes everything marked with the AI sparkle: they need models or a cloud service.
 
+## Adding keyframes (CapCut-style)
+
+A keyframe marks a moment on a clip where a property (opacity, scale, position, rotation, volume, brightness…) has a specific value. ClipperCut animates between keyframes.
+
+### On the timeline (fastest)
+
+1. Select a clip on the timeline.
+2. Move the playhead to the time you want.
+3. Tap the **diamond (Add KF)** button on the right side of the preview.
+4. A diamond appears on the clip layer at that time.
+
+Long-press the diamond button (or tap **Edit KF** / the Keyframes tool) to open the full editor.
+
+### In the Keyframes panel
+
+1. Select the clip → open **Keyframes** / **Edit KF**.
+2. Choose a property chip (Opacity, Scale, Position X/Y, Rotation…).
+3. **Easiest:** just **tap anywhere on the graph** — a keyframe is added at that time and value, and a diamond appears on the layer.
+4. Or move the playhead / slider and tap **Add**.
+5. Drag points on the graph to change time or value.
+6. Pick a **curve / graph** chip: Linear, Ease In/Out, Cubic, Back, Bounce, Elastic, or **Custom**.
+7. For **Custom**: two handles appear — drag them to shape your own cubic-bezier graph (like CSS / After Effects).
+
+**Auto-keyframe:** once a property already has keyframes, moving the slider at a new playhead position auto-adds/updates one.
+
+### Tips
+
+- Diamonds on the clip are tappable — they seek to that keyframe.
+- Side **Add KF** button = one-tap diamond on the layer (long-press opens the full editor).
+- Zoom cut tool also writes scale keyframes for a quick punch-in.
+
 ## Known limits (v1)
 
 - Preview shows brightness/contrast/saturation/opacity/Mono live. Effects, the other filters and
