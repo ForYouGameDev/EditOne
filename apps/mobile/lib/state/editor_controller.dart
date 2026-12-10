@@ -460,7 +460,7 @@ class EditorController extends ChangeNotifier {
     final t0 = local;
     final t1 = (local + 400).clamp(0, clip.timelineMs);
     var track = clip.trackFor(KeyProp.scale) ??
-        KeyframeTrack(property: KeyProp.scale, keyframes: const []);
+        const KeyframeTrack(property: KeyProp.scale, keyframes: []);
     var kfs = [...track.keyframes];
     void upsert(int time, double value) {
       final i = kfs.indexWhere((k) => (k.timeMs - time).abs() < 30);

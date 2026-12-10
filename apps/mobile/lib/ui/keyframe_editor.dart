@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/clip.dart';
 import '../models/keyframe.dart';
 import '../state/editor_controller.dart';
 import 'app_theme.dart';
@@ -243,8 +244,9 @@ class KeyframeEditor extends StatelessWidget {
                               (atPlayhead == null &&
                                   mode == Interpolation.linear),
                           onSelected: (_) {
-                            if (atPlayhead != null) {
-                              _setInterp(clip, prop, keys, atPlayhead!, mode);
+                            final current = atPlayhead;
+                            if (current != null) {
+                              _setInterp(clip, prop, keys, current, mode);
                             } else {
                               editor.addKeyframeAtPlayhead(prop);
                               final updated = editor.selected;
@@ -275,38 +277,49 @@ class KeyframeEditor extends StatelessWidget {
                 ),
               ),
 
-              if (atPlayhead?.interpolation == Interpolation.custom) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Custom graph — drag the two handles',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                SizedBox(
-                  height: 100,
-                  child: _BezierEditor(
-                    x1: atPlayhead!.bx1,
-                    y1: atPlayhead.by1,
-                    x2: atPlayhead.bx2,
-                    y2: atPlayhead.by2,
-                    onChanged: (x1, y1, x2, y2) {
-                      final list = [
-                        for (final x in keys)
-                          x.id == atPlayhead!.id
-                              ? x.copyWith(
-                                  bx1: x1, by1: y1, bx2: x2, by2: y2)
-                              : x,
-                      ];
-                      final tracks = [
-                        for (final t in clip.keyframeTracks)
-                          if (t.property != prop) t,
-                        KeyframeTrack(property: prop, keyframes: list),
-                      ];
-                      editor.updateSelected(
-                          (c) => c.copyWith(keyframeTracks: tracks));
-                    },
-                  ),
-                ),
+              if (atPlayhead != null &&
+                  atPlayhead.interpolation == Interpolation.custom) ...[
+                Builder(builder: (context) {
+                  final kf = atPlayhead!;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Custom graph — drag the two handles',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        height: 100,
+                        child: _BezierEditor(
+                          x1: kf.bx1,
+                          y1: kf.by1,
+                          x2: kf.bx2,
+                          y2: kf.by2,
+                          onChanged: (x1, y1, x2, y2) {
+                            final list = <Keyframe>[
+                              for (final x in keys)
+                                x.id == kf.id
+                                    ? x.copyWith(
+                                        bx1: x1, by1: y1, bx2: x2, by2: y2)
+                                    : x,
+                            ];
+                            final tracks = <KeyframeTrack>[
+                              for (final t in clip.keyframeTracks)
+                                if (t.property != prop) t,
+                              KeyframeTrack(
+                                  property: prop, keyframes: list),
+                            ];
+                            editor.updateSelected(
+                                (c) => c.copyWith(keyframeTracks: tracks));
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ],
 
               const SizedBox(height: 6),
@@ -370,17 +383,17 @@ class KeyframeEditor extends StatelessWidget {
   }
 
   void _setInterp(
-    dynamic clip,
+    TimelineClip clip,
     KeyProp prop,
     List<Keyframe> keys,
     Keyframe k,
     Interpolation mode,
   ) {
-    final list = [
+    final list = <Keyframe>[
       for (final x in keys)
         x.id == k.id ? x.copyWith(interpolation: mode) : x,
     ];
-    final tracks = [
+    final tracks = <KeyframeTrack>[
       for (final t in clip.keyframeTracks)
         if (t.property != prop) t,
       KeyframeTrack(property: prop, keyframes: list),
